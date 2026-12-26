@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Platform.Domain;
 using Platform.Infrastructure;
+using Platform.Infrastructure.Data;
 
 namespace Platform.Web.Support;
 
@@ -16,9 +17,10 @@ public sealed class Shell(IHttpContextAccessor accessor, PlatformStore store, Jo
     private HttpContext Http => accessor.HttpContext!;
 
     public UserAccount User => TryUser ?? throw new InvalidOperationException("No hay una sesión iniciada.");
-    public UserAccount? TryUser => PlatformStore.Users.FirstOrDefault(u => u.Id == Http.User.FindFirstValue(ClaimTypes.NameIdentifier));
+    public UserAccount? TryUser => store.Users.FirstOrDefault(u => u.Active && u.Id == Http.User.FindFirstValue(ClaimTypes.NameIdentifier));
     public bool CanProcess => User.Role is Roles.Admin or Roles.Processing;
     public bool CanDeliver => User.Role is Roles.Admin or Roles.Analyst;
+    public bool Real => store.Real;
     public bool IsAdmin => User.Role == Roles.Admin;
     public Study? Study { get; private set; }
     public string? Wave { get; private set; }
@@ -57,13 +59,25 @@ public sealed class StudyAccessFilter(Shell shell, PlatformStore store) : IAsync
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        if (context.HttpContext.User.Identity?.IsAuthenticated == true)
+        // Las páginas de ingreso y de error deben responder aunque el motor no esté disponible.
+        if (context.HttpContext.User.Identity?.IsAuthenticated == true && context.RouteData.Values["controller"] is not "Account")
         {
             await store.EnsureReady(context.HttpContext.RequestAborted);
             var route = context.RouteData.Values;
             if (route["controller"] is not "Portal" && route.TryGetValue("id", out var id) && id is string study) shell.Enter(study, route["ola"] as string);
         }
-        await next();
+        if (!store.Real || shell.Study is not { } current || HttpMethods.IsGet(context.HttpContext.Request.Method))
+        {
+            await next();
+            return;
+        }
+        // Lo que la acción cambió en el estudio se guarda antes de responder. StudyWorkflow guarda por su cuenta.
+        var state = store.State(current);
+        var before = SqlStorage.Serialize(state);
+        var done = await next();
+        if (SqlStorage.Serialize(state) == before) return;
+        if (done.Exception is null) store.Save(store.FindStudy(shell.User, current.Id)!, state);
+        else store.Reload(current.Id);
     }
 }
 

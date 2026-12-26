@@ -21,13 +21,12 @@ from ...core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ...core.study import SCALE7, SCALE_NPS, Attribute, Cut, Dataset, Variable
 from ...core.waves import compare_questionnaires
 from . import reader
-from .suggest import COLUMNS, CONCEPTS, SCALES, suggest
+from .suggest import COLUMNS, CONCEPTS, MAX_ATTRIBUTES, SCALES, suggest
 
 KEY = re.compile(r"r([0-9a-f]{16})\.([0-9a-f]{16})")
 ID = re.compile(r"[0-9a-f]{16}")
 WAVE = re.compile(r"20\d\d(0[1-9]|1[0-2])")
 LABELS = {"sex": "Sexo", "age": "Edad", "zone": "Zona", "channel": "Canal", "reason": "Etapa o motivo"}
-MAX_ATTRIBUTES = 12
 OUT_OF_RANGE_LIMIT = .01
 
 

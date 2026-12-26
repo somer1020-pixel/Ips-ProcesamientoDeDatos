@@ -9,11 +9,12 @@ namespace Platform.Web.Controllers;
 
 /// <summary>Carga, mapeo, cambios, ponderación y preguntas abiertas.</summary>
 [Authorize(Roles = Roles.CanProcess), Route("/estudios/{id}/olas/{ola}")]
-public sealed class ProcessingController(PlatformStore store, EngineClient engine) : PageController
+public sealed class ProcessingController(PlatformStore store, EngineClient engine, IServiceProvider services) : PageController
 {
     private const long MaxUpload = 200_000_000;
     private StudyState State => store.State(Study);
     private string Url_(string page) => $"/estudios/{Study.Id}/olas/{Format.Wave(Wave)}/{page}";
+    private StudyWorkflow Workflow => services.GetService<StudyWorkflow>() ?? throw new ResourceNotFoundException();
     private bool IsLast => Wave == Study.LastWave;
 
     // --- 02 Carga ---
@@ -21,8 +22,40 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     public async Task<IActionResult> Upload(string? formato, CancellationToken ct)
     {
         var s = State;
+        if (s.Real) return View("~/Views/Studies/UploadReal.cshtml", new UploadRealPage(await engine.Validation(Study.DatasetKey!, Wave, false, ct), s.File(Wave)!, s));
         var report = await engine.Validation(Study.DatasetKey!, Wave, s.DuplicatesResolved, ct);
         return View("~/Views/Studies/Upload.cshtml", new UploadPage(report, s.Upload, s.DataVersion, formato ?? (Study.Source == "SPSS" ? "spss" : "mdd")));
+    }
+
+    // Carga de casos reales: la ola puede no existir todavía, por eso no va en la ruta.
+    [HttpGet("/estudios/{id}/nueva-ola")]
+    public IActionResult NewWave(string? ola) => Workflow is not null ? View("~/Views/Studies/NewWave.cshtml", ola ?? "") : throw new ResourceNotFoundException();
+
+    [HttpPost("/estudios/{id}/nueva-ola"), RequestSizeLimit(MaxUpload), RequestFormLimits(MultipartBodyLengthLimit = MaxUpload)]
+    public async Task<IActionResult> NewWave(string? mes, IFormFile? archivo, bool reemplazar, CancellationToken ct)
+    {
+        var form = $"/estudios/{Study.Id}/nueva-ola";
+        if (mes is null || !DateTime.TryParseExact(mes, "yyyy-MM", null, System.Globalization.DateTimeStyles.None, out var month) || month.Year is < 2000 or > 2099) { Fail("Elija el mes de la ola, por ejemplo 2026-11."); return Back(form); }
+        if (archivo is null || archivo.Length == 0 || Path.GetExtension(archivo.FileName).ToLowerInvariant() is not (".sav" or ".zsav") || !await IsSpss(archivo, ct)) { Fail("Elija un archivo SPSS válido, .sav o .zsav."); return Back($"{form}?ola={mes}"); }
+        var wave = mes.Replace("-", "");
+        if (State.File(wave) is not null && !reemplazar) { Fail($"La ola {mes} ya existe. Marque «Reemplazar» si quiere cambiar su archivo."); return Back($"{form}?ola={mes}"); }
+        try
+        {
+            await using var stream = archivo.OpenReadStream();
+            Notify(await Workflow.Upload(Study, wave, Path.GetFileName(archivo.FileName), stream, Shell.User, ct));
+        }
+        catch (EngineDataException e) { Fail("No se cargó la ola. " + e.Message); return Back($"{form}?ola={mes}"); }
+        return Back($"/estudios/{Study.Id}/olas/{mes}/{(State.PendingMappings > 0 ? "mapeo" : "carga")}");
+    }
+
+    [HttpPost("carga/quitar")]
+    public async Task<IActionResult> RemoveWave(CancellationToken ct)
+    {
+        if (store.PublicationsOf(Study.Id).Any(p => p.Wave == Wave)) { Fail("La ola está publicada. Despublíquela antes de quitarla."); return Back(Url_("carga")); }
+        await Workflow.RemoveWave(Study, Wave, ct);
+        store.Log(Shell.User.Name, $"Quitó la ola {Format.Wave(Wave)} de {Study.Name}. El original se conserva");
+        Notify($"La ola {Format.Wave(Wave)} ya no forma parte del estudio.");
+        return Back(State.Files.Count == 0 ? $"/estudios/{Study.Id}/nueva-ola" : "/estudios");
     }
 
     [HttpPost("carga"), RequestSizeLimit(MaxUpload), RequestFormLimits(MultipartBodyLengthLimit = MaxUpload)]
@@ -30,6 +63,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     {
         string[] names = [.. archivos.Select(f => Path.GetExtension(f.FileName).ToLowerInvariant()).Order()];
         var spss = names is [".sav"] or [".zsav"];
+        if (State.Real) throw new ResourceNotFoundException();
         if (!spss && names is not [".ddf", ".mdd"])
         {
             Fail("Suba un archivo .sav o .zsav, o el par MDD y DDF juntos.");
@@ -75,9 +109,16 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     }
 
     [HttpPost("carga/duplicados")]
-    public IActionResult ResolveDuplicates()
+    public async Task<IActionResult> ResolveDuplicates(CancellationToken ct)
     {
         var s = State;
+        if (s.Real)
+        {
+            await Workflow.Change(Study, x => x.Files = [.. x.Files.Select(f => f.Wave == Wave ? f with { KeepFirst = true } : f)], ct);
+            store.Log(Shell.User.Name, $"Resolvió ID duplicados, ola {Format.Wave(Wave)}: conserva el primer registro");
+            Notify($"Duplicados resueltos. Datos v{State.DataVersion}.");
+            return Back(Url_("carga"));
+        }
         if (IsLast && s is { HasDuplicates: true, DuplicatesResolved: false })
         {
             s.DuplicatesResolved = true;
@@ -105,12 +146,13 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         var text = (buscar ?? "").Trim();
         var rows = s.Mapping.Where(m => estado is null || m.Status == estado).Where(m => text.Length == 0 || $"{m.Name} {m.Label} {m.Concept}".Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var selected = rows.FirstOrDefault(m => m.Name == variable) ?? rows.FirstOrDefault(m => m.Status == MappingStatus.Suggested) ?? rows.FirstOrDefault();
-        return View("~/Views/Studies/Mapping.cshtml", new MappingPage(s, rows, selected, text, estado));
+        return View(s.Real ? "~/Views/Studies/MappingReal.cshtml" : "~/Views/Studies/Mapping.cshtml", new MappingPage(s, rows, selected, text, estado));
     }
 
     [HttpPost("mapeo/{variable}")]
     public IActionResult Decide(string variable, string decision, string? concepto, string? escala, string? direccion, string? filtro, string? @base, string? estado, string? buscar)
     {
+        if (State.Real) throw new ResourceNotFoundException();
         var s = State;
         lock (s.Sync)
         {
@@ -133,10 +175,54 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         return RedirectToAction(nameof(Mapping), new { id = Study.Id, ola = Format.Wave(Wave), estado, buscar });
     }
 
+    /// <summary>Mapeo de un estudio real. El motor comprueba la asociación con todos los casos antes de aceptarla.</summary>
+    [HttpPost("mapeo-real")]
+    public async Task<IActionResult> DecideReal(string variable, string decision, string? concepto, string? nombre, string? escala, string? favorables, string? desfavorables, string? especiales, bool invertida,
+        string? estado, string? buscar, CancellationToken ct)
+    {
+        var target = State.Mapping.FirstOrDefault(m => m.Name == variable && !m.Personal) ?? throw new ResourceNotFoundException();
+        var concept = string.IsNullOrEmpty(concepto) ? null : concepto;
+        if (concept is not null && !State.Concepts.ContainsKey(concept)) throw new ResourceNotFoundException();
+        static string Clean(string? x, int max) => (x ?? "").Trim() is var t && t.Length > max ? t[..max] : t;
+        var list = target.Status == MappingStatus.Suggested && target.Concept == "cex.attribute" && decision == "bateria"
+            ? State.Mapping.Where(m => m.Status == MappingStatus.Suggested && m.Concept == target.Concept && m.Battery == target.Battery && m.Scale == target.Scale).Select(m => m.Name).ToHashSet() : [variable];
+        var error = false;
+        try
+        {
+            await Workflow.Change(Study, s =>
+            {
+                s.Mapping = [.. s.Mapping.Select(m => !list.Contains(m.Name) ? m : decision == "excluir" ? m with { Status = MappingStatus.Rejected } : m with
+                {
+                    Concept = concept, Status = concept is null ? MappingStatus.Unmapped : MappingStatus.Approved, Alias = m.Name == variable ? Clean(nombre, 80) is { Length: > 0 } a ? a : m.Label : m.Alias,
+                    Scale = Clean(escala, 10) is { Length: > 0 } e ? e : null, Top = Clean(favorables, 10), Bottom = Clean(desfavorables, 10), Special = m.Name == variable ? Clean(especiales, 80) : m.Special,
+                    Direction = invertida ? MappingItem.Reversed : "Valor alto = más favorable",
+                })];
+            }, ct);
+            var what = decision == "excluir" ? "Excluyó" : concept is null ? "Dejó como variable propia" : "Aprobó la asociación de";
+            store.Log(Shell.User.Name, $"{what} {(list.Count == 1 ? variable : $"{list.Count} atributos de {target.Battery}")}, {Study.Name}");
+            Notify($"{(list.Count == 1 ? variable : $"{list.Count} atributos")}: {(decision == "excluir" ? "fuera del cálculo y de las salidas" : concept is null ? "variable propia" : "asociación aprobada")}. Mapeo v{State.MappingVersion}.");
+        }
+        catch (EngineDataException e) { Fail(e.Message); error = true; }
+        return RedirectToAction(nameof(Mapping), new { id = Study.Id, ola = Format.Wave(Wave), estado, buscar, variable = error ? variable : null });
+    }
+
     [HttpPost("mapeo/aprobar-sugeridas")]
-    public IActionResult ApproveSuggested()
+    public async Task<IActionResult> ApproveSuggested(CancellationToken ct)
     {
         var s = State;
+        if (s.Real)
+        {
+            var count = s.Mapping.Count(High);
+            if (count == 0) { Fail("No hay sugerencias con 90% o más."); return Back(Url_("mapeo")); }
+            try
+            {
+                await Workflow.Change(Study, x => x.Mapping = [.. x.Mapping.Select(m => High(m) ? m with { Status = MappingStatus.Approved } : m)], ct);
+                store.Log(Shell.User.Name, $"Aprobó {count} asociaciones con 90% o más, {Study.Name}");
+                Notify($"{count} asociaciones aprobadas. Mapeo v{State.MappingVersion}.");
+            }
+            catch (EngineDataException e) { Fail("Apruebe una por una. " + e.Message); }
+            return Back(Url_("mapeo"));
+        }
         lock (s.Sync)
         {
             var count = s.Mapping.Count(High);
@@ -159,7 +245,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     {
         var changes = await engine.Changes(Study.DatasetKey!, ct);
         ScaleSeries? series = null;
-        if (changes.Changes.FirstOrDefault(c => c.Kind == "scale_changed") is { } scale)
+        if (!State.Real && changes.Changes.FirstOrDefault(c => c.Kind == "scale_changed") is { } scale)
             series = await engine.Series(Study.DatasetKey!, State.Resolutions.TryGetValue(scale.Key, out var r) && r.Value == Resolution.Equivalent, ct);
         return View("~/Views/Studies/Changes.cshtml", new ChangesPage(State, changes, series));
     }
@@ -176,16 +262,25 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
             {
                 var key = s.ChangeKeys[cambio];
                 if (s.Resolutions.TryGetValue(key, out var old) && old.Value == resolucion) s.Resolutions.Remove(key);
-                else s.Resolutions[key] = (resolucion, Shell.User.Name);
+                else s.Resolutions[key] = new(resolucion, Shell.User.Name);
             }
         }
         return Back(Url_("cambios"));
     }
 
     [HttpPost("cambios/aplicar")]
-    public IActionResult ApplyChanges()
+    public async Task<IActionResult> ApplyChanges(CancellationToken ct)
     {
         var s = State;
+        if (s.Real)
+        {
+            var count = s.ChangeKeys.Count;
+            try { await Workflow.ApplyChanges(Study, ct); }
+            catch (EngineDataException e) { Fail(e.Message); return Back(Url_("cambios")); }
+            store.Log(Shell.User.Name, $"Aplicó {count} cambios de cuestionario, ola {Format.Wave(Study.LastWave!)}");
+            if (State.ChangesApplied) Notify("Cambios aplicados.");
+            return Back(Url_(State.ChangesApplied ? "ponderacion" : "cambios"));
+        }
         lock (s.Sync)
         {
             if (s.ChangesApplied) return Back(Url_("cambios"));
@@ -214,22 +309,24 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
 
     // --- 05 Ponderación ---
     [HttpGet("ponderacion")]
-    public async Task<IActionResult> Weighting(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, CancellationToken ct)
+    public async Task<IActionResult> Weighting(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, List<string>? cat, List<string?>? meta, CancellationToken ct)
     {
-        var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia);
+        var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia, cat, meta);
         WeightReport? report = null;
         if (error is null)
             try { report = await engine.Weight(Study.DatasetKey!, Wave, choice, ct); }
             catch (EngineDataException e) { error = e.Message; }
-        var current = State.Weights.GetValueOrDefault(Wave) ?? new WeightChoice { Rules = store.Rules };
-        return View("~/Views/Studies/Weighting.cshtml", new WeightingPage(State, report, choice, choice == current, error));
+        var options = await engine.WeightOptions(Study.DatasetKey!, Wave, ct);
+        return View("~/Views/Studies/Weighting.cshtml", new WeightingPage(State, report, choice, Same(choice, Current()), error, options));
     }
 
     [HttpPost("ponderacion")]
-    public async Task<IActionResult> UseWeight(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, CancellationToken ct)
+    public async Task<IActionResult> UseWeight(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, List<string>? cat, List<string?>? meta, CancellationToken ct)
     {
-        var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia);
-        if (error is null && !(await engine.Weight(Study.DatasetKey!, Wave, choice, ct)).Diagnostics.Converged) error = "Este peso no converge o supera los límites. No se puede usar.";
+        var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia, cat, meta);
+        if (error is null)
+            try { if (!(await engine.Weight(Study.DatasetKey!, Wave, choice, ct)).Diagnostics.Converged) error = "Este peso no converge o supera los límites. No se puede usar."; }
+            catch (EngineDataException e) { error = e.Message; }
         if (error is not null) Fail(error);
         else
         {
@@ -240,14 +337,36 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         return Back(Url_("ponderacion"));
     }
 
-    private (WeightChoice, string?) ReadChoice(string? method, string? min, string? max, string? iterations, string? tolerance)
+    private WeightChoice Current() => State.Weights.GetValueOrDefault(Wave) ?? new WeightChoice { Rules = store.Rules, Method = !State.Real ? "rim" : State.HasWeight ? "existing" : "none" };
+
+    private static bool Same(WeightChoice a, WeightChoice b) => System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
+
+    private (WeightChoice, string?) ReadChoice(string? method, string? min, string? max, string? iterations, string? tolerance, List<string>? categories, List<string?>? goals)
     {
-        var current = State.Weights.GetValueOrDefault(Wave) ?? new WeightChoice { Rules = store.Rules };
+        var current = Current();
         if (method is null) return (current, null);
         var (a, b, n, t) = (Format.Parse(min), Format.Parse(max), Format.Parse(iterations), Format.Parse(tolerance));
-        if (method is not ("rim" or "cells" or "existing") || a is not > 0 || b is not > 0 || a >= b || n is not (>= 1 and <= 5000) || t is not > 0)
+        if (method is not ("rim" or "cells" or "existing" or "none") || a is not > 0 || b is not > 0 || a >= b || n is not (>= 1 and <= 5000) || t is not > 0)
             return (current, "Revise la configuración: los límites deben ser positivos, el mínimo menor que el máximo y las iteraciones entre 1 y 5.000.");
-        return (new WeightChoice { Method = method, Rules = store.Rules with { WeightMin = a.Value, WeightMax = b.Value, MaxIterations = (int)n.Value, Tolerance = t.Value } }, null);
+        Dictionary<string, Dictionary<string, double>>? targets = null;
+        string? problem = null;
+        if (State.Real && method is "rim" or "cells")
+        {
+            // Las metas del formulario; si todavía no hay, las de esta ola o las de la anterior.
+            targets = [];
+            foreach (var group in (categories ?? []).Zip(goals ?? []).Select(x => (Parts: x.First.Split('|', 2), x.Second)).Where(x => x.Parts.Length == 2).GroupBy(x => x.Parts[0]))
+            {
+                if (group.All(x => string.IsNullOrWhiteSpace(x.Second))) continue;
+                var values = group.Select(x => (Label: x.Parts[1], Value: Format.Parse(x.Second))).ToList();
+                if (values.Any(v => v.Value is not (>= 0 and <= 100))) { problem = $"{group.Key}: escriba una meta entre 0 y 100 en cada categoría, o deje todas vacías."; continue; }
+                targets[group.Key] = values.ToDictionary(v => v.Label, v => v.Value!.Value);
+            }
+            if (targets.Count == 0)
+                targets = State.Weights.Where(w => string.CompareOrdinal(w.Key, Wave) <= 0 && w.Value.Method == method && w.Value.Targets is not null).OrderByDescending(w => w.Key, StringComparer.Ordinal).Select(w => w.Value.Targets).FirstOrDefault();
+            if (problem is null && targets is null) problem = "Escriba las metas de al menos una variable y pulse «Recalcular». Cada variable debe sumar 100%.";
+        }
+        if (problem is not null) return (new WeightChoice { Method = method, Targets = targets, Rules = store.Rules with { WeightMin = a.Value, WeightMax = b.Value, MaxIterations = (int)n.Value, Tolerance = t.Value } }, problem);
+        return (new WeightChoice { Method = method, Targets = targets, Rules = store.Rules with { WeightMin = a.Value, WeightMax = b.Value, MaxIterations = (int)n.Value, Tolerance = t.Value } }, null);
     }
 
     // --- 06 Preguntas abiertas ---
@@ -257,6 +376,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     public async Task<IActionResult> OpenText(string pregunta, string? buscar, string? agrupar, CodingStatus? estado, CancellationToken ct)
     {
         if (pregunta != "P14" || Study.Module != StudyModule.CEX) throw new ResourceNotFoundException();
+        if (!State.HasText) return View("~/Views/Studies/NoText.cshtml");
         var (data, rows) = await Coding(Mode(agrupar), ct);
         var text = (buscar ?? "").Trim();
         var shown = rows.Where(r => estado is null || r.Status == estado).Where(r => text.Length == 0 || r.Group.Texts.Any(t => t.Contains(text, StringComparison.CurrentCultureIgnoreCase))).ToList();
@@ -356,8 +476,9 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
 }
 
 public sealed record UploadPage(ValidationReport Report, UploadInfo? Upload, int DataVersion, string Format);
+public sealed record UploadRealPage(ValidationReport Report, WaveFile File, StudyState State);
 public sealed record MappingPage(StudyState State, List<MappingItem> Rows, MappingItem? Selected, string Search, MappingStatus? Status);
 public sealed record ChangesPage(StudyState State, WaveChanges Data, ScaleSeries? Series);
-public sealed record WeightingPage(StudyState State, WeightReport? Report, WeightChoice Choice, bool InUse, string? Error);
+public sealed record WeightingPage(StudyState State, WeightReport? Report, WeightChoice Choice, bool InUse, string? Error, WeightOptions Options);
 public sealed record CodingRow(TextGroup Group, IReadOnlyList<int> Codes, CodingStatus Status);
 public sealed record OpenTextPage(StudyState State, OpenText Data, List<CodingRow> All, List<CodingRow> Rows, string Search, string Mode, CodingStatus? Status);

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using Platform.Domain;
+using Platform.Infrastructure.Data;
 
 namespace Platform.Infrastructure;
 
@@ -17,42 +19,66 @@ public sealed record TablePlan(List<string> Questions, List<string> Banners)
     public string Reference { get; init; } = "";
 }
 
+/// <summary>Una ola cargada: su archivo vigente y lo que informó la validación.</summary>
+public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
+{
+    public bool KeepFirst { get; init; }
+    public int Blocking { get; init; }
+    public int Duplicates { get; init; }
+}
+
+public sealed record ResolutionChoice(Resolution Value, string User);
+
+/// <summary>Decisiones del equipo sobre un estudio. Se guarda completo en SQL Server.</summary>
 public sealed class StudyState
 {
-    public object Sync { get; } = new();
+    [JsonIgnore] public object Sync { get; } = new();
+    [JsonIgnore] public SemaphoreSlim Gate { get; init; } = new(1, 1);
+    [JsonIgnore] public byte[] Stamp { get; set; } = [];
+    public List<WaveFile> Files { get; set; } = [];
+    public List<DefinitionChange> AppliedChanges { get; set; } = [];
+    /// <summary>Lo que falta en el mapeo para calcular, según el motor.</summary>
+    public List<string> Problems { get; set; } = [];
+    public bool HasWeight { get; set; }
+    public bool HasText { get; set; } = true;
+    public bool Real { get; set; }
     public int DataVersion { get; set; } = 1;
     public bool HasDuplicates { get; set; }
     public bool DuplicatesResolved { get; set; }
     public UploadInfo? Upload { get; set; }
-    public HashSet<string> Hashes { get; } = [];
+    public HashSet<string> Hashes { get; set; } = [];
     public int MappingVersion { get; set; } = 1;
     public List<MappingItem> Mapping { get; set; } = [];
     public Dictionary<string, string> Concepts { get; set; } = [];
     public List<string> ChangeKeys { get; set; } = [];
-    public Dictionary<string, (Resolution Value, string User)> Resolutions { get; } = [];
+    public Dictionary<string, ResolutionChoice> Resolutions { get; set; } = [];
     public bool ChangesApplied { get; set; }
-    public Dictionary<string, WeightChoice> Weights { get; } = [];
+    public Dictionary<string, WeightChoice> Weights { get; set; } = [];
     public int WeightVersion { get; set; } = 1;
     public TablePlan Plan { get; set; } = new([], []);
     public int PlanVersion { get; set; } = 1;
     public int CodebookVersion { get; set; } = 1;
     public int CodingVersion { get; set; } = 1;
     public List<Code> Codes { get; set; } = [];
-    public Dictionary<string, Dictionary<string, GroupCoding>> Coding { get; } = [];
-    public Dictionary<(string Wave, string Kind), Artifact> Artifacts { get; } = [];
-    public Dictionary<(string Wave, string Kind), ReviewStatus> Reviews { get; } = [];
+    public Dictionary<string, Dictionary<string, GroupCoding>> Coding { get; set; } = [];
+    [JsonIgnore] public Dictionary<(string Wave, string Kind), Artifact> Artifacts { get; } = [];
+    /// <summary>Clave: ola|tipo.</summary>
+    public Dictionary<string, ReviewStatus> Reviews { get; set; } = [];
+    public static string ReviewKey(string wave, string kind) => $"{wave}|{kind}";
 
     public int PendingMappings => Mapping.Count(m => m.Status == MappingStatus.Suggested);
     public int PendingChanges => ChangesApplied ? 0 : ChangeKeys.Count(k => !Resolutions.ContainsKey(k));
-    public string WeightName => $"rim_v{WeightVersion}";
+    public string WeightName => !Real ? $"rim_v{WeightVersion}" : Weights.Count > 0 ? $"peso_v{WeightVersion - 1}" : HasWeight ? "peso del archivo" : "sin ponderar";
+    public WaveFile? File(string wave) => Files.FirstOrDefault(f => f.Wave == wave);
 }
 
 /// <summary>
-/// Estado de la demostración, en memoria: se reinicia con la aplicación.
-/// En la fase 1 lo reemplaza EF Core sobre SQL Server, con filtro global por ClientId.
+/// Único lugar que resuelve qué puede ver cada persona. En la demostración todo vive en memoria y se reinicia con la aplicación.
+/// Con casos reales, cada cambio se escribe en SQL Server antes de responder; la memoria es una copia de lectura de una sola instancia.
 /// </summary>
-public sealed class PlatformStore(EngineClient engine)
+public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
 {
+    public bool Real => sql is not null;
     private readonly ConcurrentDictionary<string, Study> _studies = new();
     private readonly ConcurrentDictionary<string, StudyState> _states = new();
     private readonly ConcurrentQueue<AuditEvent> _audit = new();
@@ -67,9 +93,12 @@ public sealed class PlatformStore(EngineClient engine)
     public int RuleSetVersion { get; private set; } = 1;
     public EngineRules Rules { get; private set; } = new();
     public IReadOnlyList<RuleSetting> RuleSettings => _rules;
-    public IReadOnlyList<AuditEvent> Audit => [.. _audit.Reverse()];
+    public IReadOnlyList<AuditEvent> Audit(int take = 100_000) => sql?.ReadAudit(take) ?? [.. _audit.Reverse().Take(take)];
+    public IReadOnlyList<Client> Clients { get; private set; } = sql is null ? DemoClients : [];
+    /// <summary>Con casos reales la mantiene al día <see cref="AccountDirectory"/>.</summary>
+    public IReadOnlyList<UserAccount> Users { get; set; } = sql is null ? DemoUsers : [];
 
-    public static readonly IReadOnlyList<Client> Clients =
+    private static readonly IReadOnlyList<Client> DemoClients =
         [new("c_banco", "Banco Demo"), new("c_retail", "Retail Demo"), new("c_telco", "Telco Demo"), new("c_bebidas", "Bebidas Demo"), new("c_autos", "Autos Demo")];
 
     private static readonly Study[] Seeds =
@@ -81,7 +110,7 @@ public sealed class PlatformStore(EngineClient engine)
         new("a3n6g8lu", "Postventa Autos", "c_autos", "Autos Demo", StudyModule.CEX, "SPSS", "autos"),
     ];
 
-    public static readonly IReadOnlyList<UserAccount> Users =
+    private static readonly IReadOnlyList<UserAccount> DemoUsers =
     [
         new("u1", "A. Fuentes", "AF", "a.fuentes@demo.example", Roles.Admin, null, [], "Todos los clientes", "Activo"),
         new("u2", "C. Rojas", "CR", "c.rojas@demo.example", Roles.Processing, null, ["e7k3m9qd", "r4w8x2hn", "t6p1v5zc"], "Banco, Retail y Telco Demo", "Activo"),
@@ -115,6 +144,12 @@ public sealed class PlatformStore(EngineClient engine)
         {
             if (_ready) return;
             EngineVersion = (await engine.Health(ct)).Version;
+            if (sql is not null)
+            {
+                LoadAll(sql.Load());
+                _ready = true;
+                return;
+            }
             foreach (var seed in Seeds)
             {
                 var overview = await engine.Overview(seed.DatasetKey!, ct);
@@ -153,6 +188,50 @@ public sealed class PlatformStore(EngineClient engine)
         }
     }
 
+    private void LoadAll(SqlStorage.Loaded data)
+    {
+        Clients = data.Clients;
+        foreach (var (study, state) in data.Studies) (_studies[study.Id], _states[study.Id]) = (study, state);
+        foreach (var p in data.Publications) _publications[p.Id] = p;
+        var stored = data.Rules.ToDictionary(r => r.Key);
+        _rules = [.. RealRules().Select(r => stored.TryGetValue(r.Key, out var x) ? r with { Value = x.Value, Status = Enum.Parse<RuleStatus>(x.Status), ConfirmedBy = x.ConfirmedBy, ConfirmedAt = x.ConfirmedAt } : r)];
+        if (data.RuleSet is { } set) (RuleSetVersion, Rules) = set;
+        else sql!.SaveRules(_rules, RuleSetVersion, Rules);
+    }
+
+    /// <summary>Con casos reales, los cortes de otras escalas se escriben en cada mapeo y la regla se confirma aquí.</summary>
+    private static List<RuleSetting> RealRules() => [.. InitialRules().Select(r => r.Key switch
+    {
+        "nps_other" => r with { Value = "Cortes escritos en el mapeo de cada estudio", Editable = false },
+        "net_other" => r with { Name = "Satisfacción, neta y CES en otras escalas", Value = "Cortes escritos en el mapeo de cada estudio", Editable = false },
+        _ => r,
+    })];
+
+    public Client AddClient(UserAccount user, string name)
+    {
+        var client = new Client(NewId(), name);
+        sql!.AddClient(client);
+        Clients = [.. Clients.Append(client).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)];
+        Log(user.Name, $"Creó el cliente {name}");
+        return client;
+    }
+
+    /// <summary>Escribe el estudio. Si otra instancia guardó antes, vuelve a leerlo y avisa.</summary>
+    public void Save(Study study, StudyState state)
+    {
+        if (sql is null) return;
+        try { lock (state.Sync) sql.SaveStudy(study, state); }
+        catch { Reload(study.Id); throw; }
+        (_studies[study.Id], _states[study.Id]) = (study, state);
+    }
+
+    /// <summary>Descarta lo que quedó a medias en memoria.</summary>
+    public void Reload(string id)
+    {
+        var (study, state) = sql!.LoadStudy(id);
+        (_studies[id], _states[id]) = (study, state);
+    }
+
     public IReadOnlyList<Study> StudiesFor(UserAccount user) => [.. _studies.Values
         .Where(s => user.Role == Roles.Admin || user.StudyKeys.Contains(s.Id))
         .OrderBy(s => Array.FindIndex(Seeds, x => x.Id == s.Id) is var i && i < 0 ? int.MaxValue : i)];
@@ -166,7 +245,9 @@ public sealed class PlatformStore(EngineClient engine)
     public Study AddStudy(UserAccount user, string name, Client client, StudyModule module, string source)
     {
         var study = new Study(NewId(), name, client.Id, client.Name, module, source, null);
-        _states[study.Id] = new StudyState { ChangesApplied = true };
+        var state = new StudyState { ChangesApplied = true, Real = Real, HasText = !Real };
+        sql?.AddStudy(study, state);
+        _states[study.Id] = state;
         _studies[study.Id] = study;
         Log(user.Name, $"Creó el estudio {name}, {client.Name}");
         return study;
@@ -177,7 +258,12 @@ public sealed class PlatformStore(EngineClient engine)
     {
         var s = State(study);
         var list = new List<string>();
-        if (s.HasDuplicates && !s.DuplicatesResolved) list.Add("resolver los ID duplicados");
+        if (!s.Real && s.HasDuplicates && !s.DuplicatesResolved) list.Add("resolver los ID duplicados");
+        if (s.Real && s.PendingMappings == 0)
+        {
+            if (study.LastWave is { } last && s.File(last) is { Blocking: > 0 } f) list.Add(f.Blocking == 1 ? "resolver un error de la validación" : $"resolver {f.Blocking} errores de la validación");
+            list.AddRange(s.Problems);
+        }
         if (s.PendingMappings > 0) list.Add($"revisar {s.PendingMappings} asociaciones sugeridas");
         if (!s.ChangesApplied) list.Add(s.PendingChanges > 0 ? $"resolver {s.PendingChanges} cambios de cuestionario" : "aplicar los cambios de cuestionario");
         return list;
@@ -186,6 +272,9 @@ public sealed class PlatformStore(EngineClient engine)
     public IReadOnlyList<string> CalculableWaves(Study study)
     {
         var all = study.Waves.Select(w => w.Wave).ToList();
+        if (all.Count == 0) return all;
+        var s = State(study);
+        if (s.Real) return s.Problems.Count > 0 ? [] : [.. all.Where(w => s.File(w)?.Blocking == 0 && (w != all[^1] || Blockers(study).Count == 0))];
         return Blockers(study).Count > 0 ? all[..^1] : all;
     }
 
@@ -208,6 +297,7 @@ public sealed class PlatformStore(EngineClient engine)
     {
         var s = State(study);
         var request = kind == "excel_tables" ? $"{kind}:{wave}:plan{s.PlanVersion}" : $"{kind}:{wave}";
+        if (s.Real) request = $"{study.DatasetKey}:{request}";
         return RunKey.Compute(s.DataVersion, s.MappingVersion, s.WeightName, RuleSetVersion, s.CodingVersion, EngineVersion, request);
     }
 
@@ -218,17 +308,19 @@ public sealed class PlatformStore(EngineClient engine)
         lock (s.Sync)
         {
             if (!s.Artifacts.TryGetValue((wave, kind), out var a) || a.RunKey != CurrentRunKey(study, wave, kind)) return (null, ReviewStatus.Missing);
-            return (a, s.Reviews.GetValueOrDefault((wave, kind), ReviewStatus.Draft));
+            return (a, s.Reviews.GetValueOrDefault(StudyState.ReviewKey(wave, kind), ReviewStatus.Draft));
         }
     }
 
     public void SaveArtifact(Study study, string wave, string kind, byte[] content, string mediaType, string fileName, string runKey)
     {
         var s = State(study);
+        var artifact = new Artifact(kind, content, mediaType, fileName, Convert.ToHexStringLower(SHA256.HashData(content)), DateTimeOffset.Now, runKey);
+        if (sql is not null) artifact = sql.SaveArtifact(study, wave, artifact);
         lock (s.Sync)
         {
-            s.Artifacts[(wave, kind)] = new Artifact(kind, content, mediaType, fileName, Convert.ToHexStringLower(SHA256.HashData(content)), DateTimeOffset.Now, runKey);
-            s.Reviews[(wave, kind)] = ReviewStatus.Draft;
+            s.Artifacts[(wave, kind)] = artifact;
+            s.Reviews[StudyState.ReviewKey(wave, kind)] = ReviewStatus.Draft;
         }
     }
 
@@ -237,11 +329,13 @@ public sealed class PlatformStore(EngineClient engine)
         var s = State(study);
         Dictionary<string, Artifact?> files;
         lock (s.Sync) files = kinds.ToDictionary(k => k, k => s.Artifacts.GetValueOrDefault((wave, k)));
-        foreach (var old in _publications.Values.Where(p => p.StudyId == study.Id && p.Wave == wave)) _publications.TryRemove(old.Id, out _);
+        var replaced = _publications.Values.Where(p => p.StudyId == study.Id && p.Wave == wave).ToList();
         var publication = new Publication(NewId(), study.Id, wave, at, by, files, verbatims, life)
         {
             Snapshot = PlanQuery(study, wave) with { Waves = [.. study.Waves.Select(w => w.Wave).Where(w => string.CompareOrdinal(w, wave) <= 0)] }, Quotes = quotes,
         };
+        sql?.AddPublication(study, publication);
+        foreach (var old in replaced) _publications.TryRemove(old.Id, out _);
         return _publications[publication.Id] = publication;
     }
 
@@ -250,7 +344,11 @@ public sealed class PlatformStore(EngineClient engine)
 
     public IReadOnlyList<Publication> PublicationsOf(string studyId) => [.. _publications.Values.Where(p => p.StudyId == studyId).OrderByDescending(p => p.Wave, StringComparer.Ordinal)];
 
-    public bool Unpublish(string id) => _publications.TryRemove(id, out _);
+    public void Unpublish(string id)
+    {
+        sql?.Withdraw(id);
+        _publications.TryRemove(id, out _);
+    }
 
     public IReadOnlyList<(Study Study, Publication Publication)> PublishedFor(UserAccount user) => [.. _publications.Values
         .Where(p => _studies[p.StudyId].ClientId == user.ClientId).OrderByDescending(p => p.Wave, StringComparer.Ordinal).Select(p => (_studies[p.StudyId], p))];
@@ -263,11 +361,14 @@ public sealed class PlatformStore(EngineClient engine)
     {
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         foreach (var (key, link) in _links) if (link.Expires < DateTimeOffset.Now) _links.TryRemove(key, out _);
-        _links[Hash(token)] = (p.Id, kind, user.Id, DateTimeOffset.Now + p.LinkLifetime);
+        var expires = DateTimeOffset.Now + p.LinkLifetime;
+        if (sql is not null) sql.AddLink(Hash(token), user.ClientId!, p.Id, kind, user.Id, expires);
+        else _links[Hash(token)] = (p.Id, kind, user.Id, expires);
         return token;
     }
 
     public (string PublicationId, string Kind)? ResolveLink(string token, UserAccount user) =>
+        sql is not null ? sql.FindLink(Hash(token)) is { } row && row.UserId == user.Id && row.ExpiresAt > DateTimeOffset.Now ? (row.PublicationId, row.Kind) : null :
         _links.TryGetValue(Hash(token), out var l) && l.UserId == user.Id && l.Expires > DateTimeOffset.Now ? (l.PublicationId, l.Kind) : null;
 
     public void UpdateRule(string key, RuleStatus status, string? value, EngineRules? rules, UserAccount user)
@@ -284,10 +385,16 @@ public sealed class PlatformStore(EngineClient engine)
                 Rules = rules;
                 RuleSetVersion++;
             }
+            sql?.SaveRules(_rules, RuleSetVersion, Rules);
         }
     }
 
-    public void Log(string user, string action) => _audit.Enqueue(new AuditEvent(DateTimeOffset.Now, user, action));
+    public void Log(string user, string action)
+    {
+        var e = new AuditEvent(DateTimeOffset.Now, user, action);
+        if (sql is not null) sql.AddAudit(e);
+        else _audit.Enqueue(e);
+    }
 
     public static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 

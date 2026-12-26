@@ -11,7 +11,7 @@
 <p class="cap">Cada enlace de descarga vence @(hours == 1 ? "a la hora" : hours > 24 ? $"a los {hours / 24:0} días" : $"a las {hours:0} horas"). Puede generar otro desde esta página.</p></section></div>
 <div style="flex: 2 1 380px; min-width: 0"><section class="card pila3"><h2>Otras olas</h2>
 <div class="scroll"><table class="t"><thead><tr><th scope="col">Ola</th><th scope="col" class="n">Casos</th><th scope="col" class="n">NPS</th><th scope="col">Archivos</th></tr></thead><tbody>
-@foreach (var (_, other, data) in Model.Others) { <tr><th scope="row" class="mono">@Format.Wave(other.Wave)</th><td class="n">@Format.Integer(data.Cases)</td><td class="n">@(data.Cards["nps"].Suppressed ? "*" : Format.Number(data.Cards["nps"].Net))</td><td><a href="/portal?publicacion=@other.Id">Ver archivos</a></td></tr> }
+@foreach (var (_, other, data) in Model.Others) { <tr><th scope="row" class="mono">@Format.Wave(other.Wave)</th><td class="n">@Format.Integer(data.Cases)</td><td class="n">@(!data.Cards.TryGetValue("nps", out var nps) ? "–" : nps.Suppressed ? "*" : Format.Number(nps.Net))</td><td><a href="/portal?publicacion=@other.Id">Ver archivos</a></td></tr> }
 @if (Model.Others.Count == 0) { <tr><td colspan="4" class="muted">No hay otras olas publicadas.</td></tr> }
 </tbody></table></div></section></div></div>
 @if (p.Quotes.Count > 0) { <section class="card pila3"><h2>Verbatims autorizados</h2>@foreach (var q in p.Quotes) {<blockquote class="cita">«@q»</blockquote>}</section> }

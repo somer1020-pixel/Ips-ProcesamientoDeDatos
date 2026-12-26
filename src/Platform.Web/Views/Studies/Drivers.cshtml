@@ -34,17 +34,21 @@
 <tr><th scope="row">Ponderación</th><td class="n">Sin ponderar</td></tr>
 </tbody></table></div></section>
 </div>
+@if (r.Skipped.Count > 0) { <div class="aviso warning">Sin base suficiente en esta ola, quedan fuera: @string.Join(", ", r.Skipped).</div> }
 <h2>Análisis multivariado</h2>
+@if (r.Segments.Count == 0) { <div class="aviso warning">No hay casos completos suficientes para segmentar.</div> }
+else {
 <div class="g2">
 <section class="card pila3"><h2>Clúster, k-medias</h2>
-<div class="scroll"><table class="t densa"><thead><tr><th scope="col">Segmento</th><th scope="col" class="n">Tamaño</th><th scope="col" class="n">Espera</th><th scope="col" class="n">Resolución</th><th scope="col" class="n">Amabilidad</th><th scope="col" class="n">NPS</th></tr></thead><tbody>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col">Segmento</th><th scope="col" class="n">Tamaño</th>@foreach (var name in r.SegmentColumns) {<th scope="col" class="n">@name</th>}<th scope="col" class="n">NPS</th></tr></thead><tbody>
 @foreach (var s in r.Segments)
 {
-    <tr><th scope="row">@s.Name</th><td class="n">@Format.Percent(s.Size)</td>@if (s.Suppressed) {<td class="muted n" colspan="4">Base insuficiente</td>} else {foreach (var v in new[] { s.Wait, s.Solve, s.Kind }) {<td class="n">@(v is null ? "*" : Format.Percent(v.Value, 0))</td>}<td class="n">@Format.Number(s.Nps!.Value, 0)</td>}</tr>
+    <tr><th scope="row">@s.Name</th><td class="n">@Format.Percent(s.Size)</td>@if (s.Suppressed) {<td class="muted n" colspan="@(r.SegmentColumns.Count + 1)">Base insuficiente</td>} else {foreach (var v in s.Scores!) {<td class="n">@(v is null ? "*" : Format.Percent(v.Value, 0))</td>}<td class="n">@(s.Nps is { } nps ? Format.Number(nps, 0) : "–")</td>}</tr>
 }
 </tbody></table></div>
 <p class="muted">Silueta por número de grupos: @string.Join(", ", r.Silhouettes.Select(s => $"{s.Groups} grupos {Format.Number(s.Value, 2)}")). Semilla fija @r.Seed.</p></section>
 <section class="card pila3"><h2>Factorial, componentes principales</h2>
-<div class="pila">@for (var i = 0; i < 4; i++) {<div class="barra-fila"><span>Componente @(i + 1)</span><span><i style="width: @r.Explained[i].ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"></i></span><strong>@Format.Percent(r.Explained[i])</strong></div>}</div>
+<div class="pila">@for (var i = 0; i < Math.Min(4, r.Explained.Count); i++) {<div class="barra-fila"><span>Componente @(i + 1)</span><span><i style="width: @r.Explained[i].ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"></i></span><strong>@Format.Percent(r.Explained[i])</strong></div>}</div>
 <p class="muted">Varianza explicada por componente. Componentes con autovalor sobre 1: @r.Eigenvalues.Count(e => e > 1). El primero es @Format.Number(r.Eigenvalues[0], 2).</p></section>
 </div>
+}

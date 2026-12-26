@@ -44,7 +44,7 @@ def detect_scale(codes: list[float]) -> tuple[int, int] | None:
     if not codes or not all(whole(c) for c in codes):
         return None
     low, high = int(min(codes)), int(max(codes))
-    if low < 0 or high > 10 or high == low:
+    if low < 0 or high > 10 or high == low and high not in (5, 7, 10):
         return None
     return (1 if low > 1 and high >= 5 else low), high
 

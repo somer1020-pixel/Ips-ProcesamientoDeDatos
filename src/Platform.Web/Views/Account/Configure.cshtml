@@ -1,0 +1,14 @@
+@model ConfigureModel
+@{ Layout = "_PlainLayout"; ViewData["Title"] = "Primera cuenta"; }
+<div>
+<partial name="_Banda" />
+<form class="cuerpo-ingreso" method="post" action="/configurar" asp-antiforgery="true">
+  <h1 style="font-size: 18px; line-height: 26px">Crear la cuenta de administración</h1>
+  <p class="muted">Es la primera cuenta. Las demás se crean desde Administración.</p>
+  @if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
+  <div class="campo"><label for="nombre">Nombre</label><input id="nombre" name="nombre" class="inp" maxlength="80" value="@Model.Name" autocomplete="name" required autofocus></div>
+  <div class="campo"><label for="correo">Correo</label><input id="correo" name="correo" class="inp" type="email" value="@Model.Email" autocomplete="username" required></div>
+  <partial name="_Passwords" />
+  <button class="btn">Crear cuenta</button>
+</form>
+</div>

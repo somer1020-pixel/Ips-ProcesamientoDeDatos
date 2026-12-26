@@ -1,13 +1,14 @@
 @model StudiesPage
 @inject Shell Shell
+@inject PlatformStore Store
 @{
     ViewData["Title"] = "Estudios"; ViewData["Activo"] = "estudios"; ViewData["Contexto"] = "Todos los estudios";
     string Link(Study s)
     {
-        if (s.Waves.Count == 0) return "";
+        if (s.Waves.Count == 0) return Shell.Real && Shell.CanProcess ? $"/estudios/{s.Id}/nueva-ola" : "";
         var state = Model.Status(s).Text;
         var wave = $"/estudios/{s.Id}/olas/{Format.Wave(s.LastWave!)}";
-        if (Shell.CanProcess && state != "Publicado" && state != "En revisión") return $"{wave}/{(state == "Detenido por cambios" ? "cambios" : state == "Mapeo pendiente" ? "mapeo" : "carga")}";
+        if (Shell.CanProcess && state != "Publicado" && state != "En revisión") return $"{wave}/{(state == "Detenido por cambios" ? "cambios" : state is "Mapeo pendiente" or "Mapeo incompleto" ? "mapeo" : "carga")}";
         return Shell.CanDeliver ? $"{wave}/entregables" : $"/estudios/{s.Id}/{s.Module.ToString().ToLowerInvariant()}";
     }
 }
@@ -21,11 +22,12 @@
   <form method="post" action="/estudios" asp-antiforgery="true" class="pila3">
     <h2 id="nuevo-t">Nuevo estudio</h2>
     <div class="campo"><label for="nombre">Nombre</label><input id="nombre" name="nombre" class="inp" maxlength="80" required></div>
-    <div class="campo"><label for="cliente">Cliente</label><select id="cliente" name="cliente" class="inp">@foreach (var c in PlatformStore.Clients) {<option value="@c.Id">@c.Name</option>}</select></div>
+    <div class="campo"><label for="cliente">Cliente</label><select id="cliente" name="cliente" class="inp">@foreach (var c in Store.Clients) {<option value="@c.Id">@c.Name</option>}</select></div>
     <div class="fila junta gap16">
-      <div class="campo f1"><label for="n-modulo">Módulo</label><select id="n-modulo" name="modulo" class="inp"><option>CEX</option><option>BHT</option></select></div>
-      <div class="campo f1"><label for="origen">Origen</label><select id="origen" name="origen" class="inp"><option>SPSS</option><option>MDD/DDF</option></select></div>
+      <div class="campo f1"><label for="n-modulo">Módulo</label><select id="n-modulo" name="modulo" class="inp"><option>CEX</option>@if (!Shell.Real) {<option>BHT</option>}</select></div>
+      <div class="campo f1"><label for="origen">Origen</label><select id="origen" name="origen" class="inp"><option>SPSS</option>@if (!Shell.Real) {<option>MDD/DDF</option>}</select></div>
     </div>
+    @if (Shell.Real && Store.Clients.Count == 0) { <div class="aviso warning">Primero cree un cliente en <a href="/administracion#usuarios">Administración</a>.</div> }
     <div class="fila"><button class="btn">Crear estudio</button><button type="button" class="btn sec" data-close>Cancelar</button></div>
   </form>
 </dialog>

@@ -23,10 +23,9 @@ public sealed class AnalysisController(PlatformStore store, EngineClient engine,
         return ola?.Replace("-", "") is { } w && waves.Contains(w) ? w : waves[^1];
     }
 
-    private static Dictionary<string, string> Filters(params (string Key, string? Value, string[] Valid)[] items) =>
-        items.Where(i => i.Value is not null && i.Valid.Contains(i.Value)).ToDictionary(i => i.Key, i => i.Value!);
-
-    internal static readonly string[] Zones = ["Metropolitana", "Norte", "Sur"], Ages = ["18 a 34", "35 a 54", "55 o más"], Channels = ["Caja", "Ejecutivo", "Autoservicio", "App"];
+    /// <summary>Solo categorías que existen en el estudio.</summary>
+    internal static Dictionary<string, string> Filters(QuestionCatalog catalog, params (string Key, string? Value)[] items) =>
+        items.Where(i => i.Value is not null && catalog.Filter(i.Key).Contains(i.Value)).ToDictionary(i => i.Key, i => i.Value!);
 
     private FilterBar Bar(string wave, string period, Dictionary<string, string> filters) =>
         new(store.CalculableWaves(Study).Reverse().ToList(), wave, period, filters, store.Blockers(Study), Study.LastWave!);
@@ -59,7 +58,7 @@ public sealed class AnalysisController(PlatformStore store, EngineClient engine,
             var reference = referencia?.Replace("-", "") ?? "";
             var next = new TablePlan(questions, banners)
             {
-                Zone = Zones.Contains(zona) ? zona! : "", Percent = porcentaje is "row" or "total" ? porcentaje : "column", Weighted = ponderado, Show95 = s95, Show90 = s90, Correct = corregir,
+                Zone = catalog.Filter("zone").Contains(zona ?? "") ? zona! : "", Percent = porcentaje is "row" or "total" ? porcentaje : "column", Weighted = ponderado, Show95 = s95, Show90 = s90, Correct = corregir,
                 Reference = store.CalculableWaves(Study).Contains(reference) ? reference : "",
             };
             if (JsonSerializer.Serialize(next) != JsonSerializer.Serialize(p)) { s.Plan = next; s.PlanVersion++; }
@@ -112,10 +111,10 @@ public sealed class AnalysisController(PlatformStore store, EngineClient engine,
         if (Study.Module != StudyModule.CEX || Study.DatasetKey is null) throw new ResourceNotFoundException();
         var wave = PickWave(ola);
         var period = Periods.Contains(periodo) ? periodo! : "wave";
-        var filters = Filters(("zone", zona, Zones), ("age", edad, Ages));
+        var filters = Filters(await engine.Questions(Study.DatasetKey, ct), ("zone", zona), ("age", edad));
         var data = await engine.Cex(store.Query(Study, wave) with { Period = period, Filters = filters }, ct);
-        var text = await engine.OpenText(Study.DatasetKey, wave, "similar", ct);
-        return View("~/Views/Studies/Cex.cshtml", new CexPage(data, Bar(wave, period, filters), Quotes(State, wave, text), text.Answered));
+        var text = data.About.HasText ? await engine.OpenText(Study.DatasetKey, wave, "similar", ct) : null;
+        return View("~/Views/Studies/Cex.cshtml", new CexPage(data, Bar(wave, period, filters), text is null ? [] : Quotes(State, wave, text), text?.Answered ?? 0));
     }
 
     /// <summary>Solo textos de grupos revisados.</summary>
@@ -136,7 +135,7 @@ public sealed class AnalysisController(PlatformStore store, EngineClient engine,
         if (Study.Module != StudyModule.BHT || Study.DatasetKey is null) throw new ResourceNotFoundException();
         var wave = PickWave(ola);
         var period = Periods.Contains(periodo) ? periodo! : "wave";
-        var filters = Filters(("category_user", segmento, ["Usuario"]));
+        var filters = segmento == "Usuario" ? new Dictionary<string, string> { ["category_user"] = segmento } : [];
         var data = await engine.Bht(store.Query(Study, wave) with { Period = period, Filters = filters }, ct);
         return View("~/Views/Studies/Bht.cshtml", new BhtPage(data, Bar(wave, period, filters), comparar == "promedio"));
     }

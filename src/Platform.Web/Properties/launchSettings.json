@@ -1,6 +1,12 @@
 {
   "profiles": {
-    "ProcesamientoDeDatos": {
+    "Casos reales (este equipo)": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5080",
+      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Local" }
+    },
+    "Demostración": {
       "commandName": "Project",
       "launchBrowser": true,
       "applicationUrl": "http://localhost:5080",

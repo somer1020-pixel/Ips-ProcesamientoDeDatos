@@ -52,7 +52,7 @@ public sealed class App : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Development");
         foreach (var (key, value) in new Dictionary<string, string>
         {
-            ["Engine:Url"] = EngineUrl, ["Engine:Key"] = Engine.Key, ["Engine:Command"] = Engine.Python, ["Engine:Arguments"] = "-m engine.cli", ["Engine:WorkFolder"] = _work,
+            ["Engine:Managed"] = "false", ["Engine:Url"] = EngineUrl, ["Engine:Key"] = Engine.Key, ["Engine:Command"] = Engine.Python, ["Engine:Arguments"] = "-m engine.cli", ["Engine:WorkFolder"] = _work,
         }) builder.UseSetting(key, value);
     }
 
@@ -107,9 +107,10 @@ public sealed partial class Browser(HttpClient http)
 
     public async Task<HttpStatusCode> Status(string url) => (await http.GetAsync(url)).StatusCode;
 
-    public async Task<HttpResponseMessage> Post(string page, string url, Dictionary<string, string> fields)
-    {
-        var token = Token().Match(await (await http.GetAsync(page)).Content.ReadAsStringAsync()).Groups[1].Value;
-        return await http.PostAsync(url, new FormUrlEncodedContent(new Dictionary<string, string>(fields) { ["__RequestVerificationToken"] = token }));
-    }
+    public async Task<string> TokenOf(string page) => Token().Match(await (await http.GetAsync(page)).Content.ReadAsStringAsync()).Groups[1].Value;
+
+    public Task<HttpResponseMessage> Post(string page, string url, Dictionary<string, string> fields) => PostMany(page, url, fields);
+
+    public async Task<HttpResponseMessage> PostMany(string page, string url, IEnumerable<KeyValuePair<string, string>> fields) =>
+        await http.PostAsync(url, new FormUrlEncodedContent([.. fields, new("__RequestVerificationToken", await TokenOf(page))]));
 }

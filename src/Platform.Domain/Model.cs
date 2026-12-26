@@ -27,6 +27,9 @@ public sealed record Client(string Id, string Name);
 
 public sealed record UserAccount(string Id, string Name, string Initials, string Email, string Role, string? ClientId, IReadOnlyList<string> StudyKeys, string Scope, string SecondFactor)
 {
+    public bool Active { get; init; } = true;
+    /// <summary>Cambia con la contraseña, el rol o el alcance: cierra las sesiones abiertas.</summary>
+    public string Stamp { get; init; } = "";
     public DateTimeOffset? LastLogin { get; set; }
 }
 
@@ -44,7 +47,20 @@ public sealed record MappingItem(string Name, string Label, string? Concept, int
     public string Direction { get; init; } = "Valor alto = más favorable";
     public string Filter { get; init; } = "";
     public string Base { get; init; } = "Casos que pasan el filtro";
+    // Solo en estudios reales.
+    public const string Reversed = "Valor bajo = más favorable";
+    public string Alias { get; init; } = "";
+    public string Top { get; init; } = "";
+    public string Bottom { get; init; } = "";
+    /// <summary>Códigos que cuentan como «no sabe o no responde», separados por coma.</summary>
+    public string Special { get; init; } = "";
+    public string Battery { get; init; } = "";
+    public bool Personal { get; init; }
+    public bool Empty { get; init; }
+    public IReadOnlyList<ValueOption> Options { get; init; } = [];
 }
+
+public sealed record ValueOption(string Code, string Label);
 
 public sealed record RuleSetting(string Key, string Name, string Value, string Modules, bool Editable, RuleStatus Status, string? ConfirmedBy = null, DateTimeOffset? ConfirmedAt = null)
 {
@@ -58,7 +74,14 @@ public sealed record Code(int Number, string Label, int? Parent);
 
 public sealed record GroupCoding(IReadOnlyList<int> Codes, CodingStatus Status);
 
-public sealed record Artifact(string Kind, byte[] Content, string MediaType, string FileName, string Sha256, DateTimeOffset CreatedAt, string RunKey);
+/// <summary>En producción el contenido se lee del disco solo al pedirlo.</summary>
+public sealed record Artifact(string Kind, byte[]? Bytes, string MediaType, string FileName, string Sha256, DateTimeOffset CreatedAt, string RunKey)
+{
+    public string Id { get; init; } = "";
+    public string? Path { get; init; }
+    public long Size { get; init; } = Bytes?.Length ?? 0;
+    public byte[] Content => Bytes ?? File.ReadAllBytes(Path!);
+}
 
 public sealed record Publication(string Id, string StudyId, string Wave, DateTimeOffset At, string By, IReadOnlyDictionary<string, Artifact?> Files, bool Verbatims, TimeSpan LinkLifetime)
 {

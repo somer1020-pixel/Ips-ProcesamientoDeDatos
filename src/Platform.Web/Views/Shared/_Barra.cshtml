@@ -2,15 +2,15 @@
 @{
     var user = Shell.User;
     var context = ViewData["Contexto"] as string ?? (Shell.Study is { } s ? $"{s.ClientName} · {s.Name}{(Shell.Wave is { } w ? $" · Ola {Format.Wave(w)}" : "")}" : "Todos los estudios");
-    var upload = Shell.CanProcess ? Shell.Current() : null;
+    var upload = Shell.CanProcess ? Shell.Study ?? Shell.Current() : null;
     var active = Shell.ActiveJobs;
 }
 <header class="topbar" id="barra">
   <a class="marca" href="/estudios"><span class="sello" aria-hidden="true">CB</span><span>ProcesamientoDeDatos <small class="solo-ancho">· @context</small></span></a>
   <span style="flex: 1"></span>
-  <span class="solo-ancho" style="font-size: 13px; color: #cfd6ee">Datos sintéticos</span>
+  @if (!Shell.Real) { <span class="solo-ancho" style="font-size: 13px; color: #cfd6ee">Datos sintéticos</span> }
   @if (active > 0) { <a class="btn navy solo-ancho" href="/estudios">@active @(active == 1 ? "trabajo" : "trabajos") en curso</a> }
-  @if (upload is not null) { <a class="btn claro" href="/estudios/@upload.Id/olas/@Format.Wave(upload.LastWave!)/carga">@Ui.Icon("mas", 16)Cargar ola</a> }
+  @if (upload is not null) { <a class="btn claro" href="@(Shell.Real ? $"/estudios/{upload.Id}/nueva-ola" : $"/estudios/{upload.Id}/olas/{Format.Wave(upload.LastWave!)}/carga")">@Ui.Icon("mas", 16)Cargar ola</a> }
   <div class="persona"><span class="avatar" aria-hidden="true">@user.Initials</span><span class="solo-ancho"><b>@user.Name</b><small>@user.Role</small></span></div>
   <form method="post" action="/salir" asp-antiforgery="true"><button class="btn navy">@Ui.Icon("salir", 15)Salir</button></form>
 </header>

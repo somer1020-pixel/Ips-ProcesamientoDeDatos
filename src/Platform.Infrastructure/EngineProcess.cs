@@ -21,6 +21,7 @@ public sealed class EngineProcess(IOptions<EngineOptions> options)
                 StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
             };
             start.Environment["PYTHONUTF8"] = "1";
+            if (options.Value.DataRoot.Length > 0) start.Environment["ENGINE_DATA"] = options.Value.DataRoot;
             foreach (var a in options.Value.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)) start.ArgumentList.Add(a);
             start.ArgumentList.Add("run");
             start.ArgumentList.Add(file);

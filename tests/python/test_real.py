@@ -8,6 +8,7 @@ import openpyxl
 import polars as pl
 import pyreadstat
 import pytest
+from engine import service
 from engine.api.app import app
 from engine.exporters import catalog
 from engine.readers.spss import study as real
@@ -23,6 +24,9 @@ ENDS = {1.0: "Muy insatisfecho", 7.0: "Muy satisfecho", 99.0: "No sabe / No resp
 def api(monkeypatch, tmp_path):
     monkeypatch.setenv("ENGINE_KEY", KEY["X-Engine-Key"])
     monkeypatch.setenv("ENGINE_DATA", str(tmp_path))
+    real._built.clear()
+    real._meta.cache_clear()
+    service.open_text.cache_clear()
     return TestClient(app, headers=KEY, raise_server_exceptions=False)
 
 

@@ -13,6 +13,9 @@ public sealed class EngineOptions
     public string Command { get; set; } = "engine";
     public string Arguments { get; set; } = "";
     public string WorkFolder { get; set; } = "App_Data";
+    /// <summary>La aplicación inicia y vigila el motor, con un puerto libre y una clave de un solo uso.</summary>
+    public bool Managed { get; set; }
+    public string DataRoot { get; set; } = "";
 }
 
 /// <summary>El motor no responde. La página muestra qué pasó y qué hacer.</summary>
@@ -37,7 +40,10 @@ public sealed class EngineClient(HttpClient http, IOptions<EngineOptions> option
     public Task<OpenText> OpenText(string study, string wave, string mode, CancellationToken ct = default) =>
         Get<OpenText>($"studies/{study}/open-text/{wave}?mode={Uri.EscapeDataString(mode)}", ct);
     public Task<WeightReport> Weight(string study, string wave, WeightChoice choice, CancellationToken ct = default) =>
-        Post<WeightReport>("weighting", new { study, wave, choice.Method, choice.Rules }, ct);
+        Post<WeightReport>("weighting", new { study, wave, choice.Method, choice.Rules, choice.Targets }, ct);
+    public Task<WeightOptions> WeightOptions(string study, string wave, CancellationToken ct = default) => Get<WeightOptions>($"studies/{study}/weight-options/{wave}", ct);
+    public Task<ImportedFile> Import(string study, string file, CancellationToken ct = default) => Post<ImportedFile>($"real/{study}/files/{file}", new { }, ct);
+    public Task<StudyVersion> SaveVersion(string study, StudyDefinition definition, CancellationToken ct = default) => Post<StudyVersion>($"real/{study}/versions", definition, ct);
     public Task<TablesResult> Tables(EngineQuery q, CancellationToken ct = default) => Post<TablesResult>("tables", q, ct);
     public Task<CexDashboard> Cex(EngineQuery q, CancellationToken ct = default) => Post<CexDashboard>("cex", q, ct);
     public Task<BhtDashboard> Bht(EngineQuery q, CancellationToken ct = default) => Post<BhtDashboard>("bht", q, ct);
@@ -92,7 +98,7 @@ public sealed class EngineClient(HttpClient http, IOptions<EngineOptions> option
         if (response.IsSuccessStatusCode) return response;
         using (response)
         {
-            if (response.StatusCode is HttpStatusCode.UnprocessableEntity or HttpStatusCode.NotFound)
+            if (response.StatusCode is HttpStatusCode.UnprocessableEntity or HttpStatusCode.NotFound && response.Content.Headers.ContentType?.MediaType == "application/json")
             {
                 var text = await response.Content.ReadAsStringAsync(ct);
                 using var json = JsonDocument.Parse(text);

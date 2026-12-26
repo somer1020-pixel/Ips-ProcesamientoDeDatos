@@ -14,7 +14,7 @@ public record ValidationReport(List<Check> Checks, List<ReadItem> Reading, List<
 public record VariableItem(string Name, string Label, string? Concept, int Confidence, bool ApprovedInTemplate, int? Low, int? High);
 public record VariableList(Dictionary<string, string> Concepts, List<VariableItem> Variables);
 
-public record WaveChange(string Key, string Kind, string Title, string Before, string Now, string Suggestion, string Note);
+public record WaveChange(string Key, string Kind, string Title, string Before, string Now, string Suggestion, string Note, List<string> Names);
 public record BrandPresence(string Name, List<double?> Values);
 public record WaveChanges(List<WaveChange> Changes, List<BrandPresence> Presence, List<string> Waves);
 public record ScalePoint(string Wave, int Scale, double Value);
@@ -27,7 +27,27 @@ public record WeightReport(string Method, WeightDiagnostics Diagnostics, List<We
 
 public record Question(string Id, string Label, string Kind);
 public record Banner(string Id, string Label, List<string> Options);
-public record QuestionCatalog(List<Question> Questions, List<Banner> Banners);
+public record QuestionCatalog(List<Question> Questions, List<Banner> Banners)
+{
+    /// <summary>Categorías que se ofrecen como filtro.</summary>
+    public List<string> Filter(string column) => Banners.FirstOrDefault(b => b.Id == column) is { Options.Count: <= 12 } b ? b.Options : [];
+}
+
+// Estudios reales.
+public record ImportedVariable(string Name, string Label, string Alias, string? Concept, int Confidence, int? Low, int? High, string Kind, List<List<string>> Options, List<string> Suspects,
+    bool Personal, bool Empty, string Battery);
+public record ImportedFile(int Cases, Dictionary<string, string> Concepts, List<ImportedVariable> Variables);
+public record VersionWave(string Wave, int Cases, double Effective, List<string> Duplicates, int Blocking);
+public record StudyVersion(string Key, List<string> Problems, bool HasWeight, bool HasText, List<VersionWave> Waves);
+public record DefinitionWave(string Wave, string File, bool KeepFirst);
+public record DefinitionVariable(string Name, string Alias, string? Concept, int? Low, int? High, bool Reverse, int[]? Top, int[]? Bottom, double[] Missing);
+public record DefinitionChange(string Wave, string Kind, List<string> Names, string Resolution);
+public record StudyDefinition(List<DefinitionWave> Waves, List<DefinitionVariable> Variables, List<DefinitionChange> Changes);
+public record WeightOptionRow(string Label, double Unweighted);
+public record WeightVariable(string Name, string Method, List<WeightOptionRow> Rows);
+public record WeightOptions(bool HasWeight, bool Synthetic, List<WeightVariable> Variables);
+public record ScaleCut(int Low, int High, string Top, string Bottom, int Boxes);
+public record StudyAbout(bool Synthetic, Dictionary<string, ScaleCut> Cuts, string AttributeNote, bool HasText, bool Weighted, Dictionary<string, List<string>> Filters);
 
 public record TableMark(string Letter, int Level);
 public record TableCell(bool Suppressed, double? Value, List<TableMark>? Marks, string? Trend);
@@ -42,13 +62,13 @@ public record TrendPoint(string Wave, double? Top, double? Nps);
 public record AttributeScore(string Name, int N, bool Suppressed, bool LowBase, double Top);
 public record JourneyRow(string Name, int N, bool Suppressed, bool LowBase, double? Top, double? Gap, double? Nps);
 public record CexDashboard(int Cases, double Effective, List<string> Waves, string? Reference, Dictionary<string, Card> Cards, List<TrendPoint> Trend,
-    List<AttributeScore> Attributes, List<JourneyRow> ByChannel, List<JourneyRow> ByZone);
+    List<AttributeScore> Attributes, List<JourneyRow> ByChannel, List<JourneyRow> ByZone, StudyAbout About);
 
 public record DriverItem(string Name, double? Performance, double Shapley, double Johnson, double Correlation, double Beta, double Vif);
-public record Segment(string Name, double Size, int N, bool Suppressed, double? Wait, double? Solve, double? Kind, double? Nps);
+public record Segment(string Name, double Size, int N, bool Suppressed, List<double?>? Scores, double? Nps);
 public record Silhouette(int Groups, double Value);
 public record DriverReport(List<DriverItem> Items, int Used, int Total, int Excluded, double R2, List<Segment> Segments, int Seed,
-    List<Silhouette> Silhouettes, List<double> Eigenvalues, List<double> Explained);
+    List<Silhouette> Silhouettes, List<double> Eigenvalues, List<double> Explained, List<string> SegmentColumns, List<string> Skipped);
 
 public record BrandTrend(string Brand, List<double?> Values);
 public record Awareness(string Brand, bool Asked, int N, bool Suppressed, bool LowBase, double? Tom, double? Spont, double? Aided, double? Aware);
@@ -64,7 +84,7 @@ public record BhtDashboard(int Cases, List<string> Waves, List<string> Quarters,
 
 public record TextGroup(string Id, List<string> Texts, int Cases, int? Suggested, int Similarity);
 public record CodebookItem(int Code, string Label, int? Parent);
-public record OpenText(int Cases, int Answered, List<TextGroup> Groups, List<CodebookItem> Codebook);
+public record OpenText(int Cases, int Answered, List<TextGroup> Groups, List<CodebookItem> Codebook, string Title);
 public record CodingImport(List<string> Errors, Dictionary<string, List<int>> Assigned);
 public record ConsistencyRow(string Name, string Unit, string? Excel, string? Html, string? Pptx, bool Match, bool Complete);
 
@@ -82,6 +102,7 @@ public record EngineRules
 public record WeightChoice
 {
     public string Method { get; init; } = "rim";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, Dictionary<string, double>>? Targets { get; init; }
     public EngineRules Rules { get; init; } = new();
 }
 

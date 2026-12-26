@@ -1,0 +1,15 @@
+@model EnrollModel
+@{ Layout = "_PlainLayout"; ViewData["Title"] = "Configurar segundo factor"; }
+<div>
+<partial name="_Banda" />
+<form class="cuerpo-ingreso" method="post" action="/ingresar/codigo" asp-antiforgery="true">
+  <h1 style="font-size: 18px; line-height: 26px">Configure su segundo factor</h1>
+  <p class="muted">Abra una aplicación de autenticación en su teléfono, escanee el código y escriba los 6 dígitos que muestre.</p>
+  @if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
+  <img src="@Model.Qr" alt="Código QR para la aplicación de autenticación" width="200" height="200" style="align-self: center">
+  <details><summary>No puedo escanear</summary><p class="muted">Escriba esta clave en la aplicación:</p><p class="mono" id="clave-manual" style="overflow-wrap: anywhere">@Model.Key</p></details>
+  <input type="hidden" name="volver" value="@Model.ReturnUrl">
+  <div class="campo"><label for="codigo">Código</label><input id="codigo" name="codigo" class="inp mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></div>
+  <button class="btn">Activar e ingresar</button>
+</form>
+</div>

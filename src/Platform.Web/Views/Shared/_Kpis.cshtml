@@ -1,7 +1,6 @@
 @model CexDashboard
 @{
     bool details = ViewData["Detalle"] as bool? ?? true;
-    var (nps, csat, net, ces) = (Model.Cards["nps"], Model.Cards["csat"], Model.Cards["net"], Model.Cards["ces"]);
     void Card(string name, Card c, string value, string unit, string note)
     {
         <div class="card kpi-card"><span class="kick">@name</span>
@@ -16,9 +15,11 @@
 }
 <div class="g-kpi">
 @{
-    Card("NPS", nps, Format.Number(nps.Net), "pts", $"{Format.Percent(nps.Top)} promotores, {Format.Percent(nps.Bottom)} detractores");
-    Card("CSAT, Top 2 Box", csat, Format.Percent(csat.Top), "pp", $"Media {Format.Number(csat.Mean, 2)} en escala 1 a 7");
-    Card("Satisfacción neta", net, Format.Number(net.Net), "pts", $"{Format.Percent(net.Top)} satisfechos, {Format.Percent(net.Bottom)} notas 1 a 4");
-    Card("CES, favorable", ces, Format.Percent(ces.Top), "pp", "7 = más fácil");
+    // Un indicador sin variable asociada no se muestra.
+    var cuts = Model.About.Cuts;
+    if (Model.Cards.TryGetValue("nps", out var nps)) { Card("NPS", nps, Format.Number(nps.Net), "pts", $"{Format.Percent(nps.Top)} promotores, {Format.Percent(nps.Bottom)} detractores"); }
+    if (Model.Cards.TryGetValue("csat", out var csat)) { Card($"CSAT, Top {cuts["sat"].Boxes} Box", csat, Format.Percent(csat.Top), "pp", $"Media {Format.Number(csat.Mean, 2)} en escala {cuts["sat"].Low} a {cuts["sat"].High}"); }
+    if (Model.Cards.TryGetValue("net", out var net)) { Card("Satisfacción neta", net, Format.Number(net.Net), "pts", $"{Format.Percent(net.Top)} satisfechos, {Format.Percent(net.Bottom)} notas {cuts["sat"].Bottom.Replace("-", " a ")}"); }
+    if (Model.Cards.TryGetValue("ces", out var ces)) { Card("CES, favorable", ces, Format.Percent(ces.Top), "pp", $"Notas {cuts["ces"].Top.Replace("-", " a ")} en escala {cuts["ces"].Low} a {cuts["ces"].High}"); }
 }
 </div>

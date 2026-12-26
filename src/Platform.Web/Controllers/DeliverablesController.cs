@@ -26,6 +26,18 @@ public sealed class DeliverableService(PlatformStore store, EngineClient engine)
         return files.Count == 0 || study.Module != StudyModule.CEX ? [] : await engine.Consistency(store.PlanQuery(study, wave), files, ct);
     }
 
+    /// <summary>Los cortes escritos a mano son una regla más: hay que confirmarla antes de publicar.</summary>
+    private HashSet<string> OtherScales(Study study)
+    {
+        var s = store.State(study);
+        if (!s.Real) return [];
+        var custom = s.Mapping.Where(m => m.Status == MappingStatus.Approved && m.Top.Length > 0).Select(m => m.Concept).ToHashSet();
+        HashSet<string> keys = [];
+        if (custom.Remove("cex.nps")) keys.Add("nps_other");
+        if (custom.Count > 0) keys.Add("net_other");
+        return keys;
+    }
+
     public List<string> Obstacles(Study study, string wave, IReadOnlyCollection<string> kinds, List<ConsistencyRow> consistency)
     {
         var list = new List<string>();
@@ -36,6 +48,7 @@ public sealed class DeliverableService(PlatformStore store, EngineClient engine)
         if (study.Module == StudyModule.BHT) list.Add("La comparación entre salidas de BHT corresponde a la fase 6. Sin ella no se publica.");
         foreach (var r in consistency.Where(r => !r.Match)) list.Add($"{r.Name} difiere entre las salidas.");
         var rules = store.RuleSettings.Where(r => r.BlocksPublishing && r.Status == RuleStatus.Unconfirmed && r.Modules.Contains(study.Module.ToString())).Select(r => r.Name).ToList();
+        if (OtherScales(study) is { Count: > 0 } other) rules.AddRange(store.RuleSettings.Where(r => other.Contains(r.Key) && r.Status == RuleStatus.Unconfirmed).Select(r => r.Name));
         if (rules.Count > 0) list.Add($"Faltan {rules.Count} reglas por confirmar: {string.Join(", ", rules)}.");
         return list;
     }
@@ -76,7 +89,7 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
     {
         Kind(tipo);
         if (store.Deliverable(Study, Wave, tipo).File is null || estado is not (ReviewStatus.InReview or ReviewStatus.Approved)) { Fail("Genere el entregable antes de revisarlo."); return Back(); }
-        lock (store.State(Study).Sync) store.State(Study).Reviews[(Wave, tipo)] = estado;
+        lock (store.State(Study).Sync) store.State(Study).Reviews[StudyState.ReviewKey(Wave, tipo)] = estado;
         store.Log(Shell.User.Name, $"{(estado == ReviewStatus.Approved ? "Aprobó" : "Envió a revisión")} {Deliverables.Find(tipo)!.Name}, ola {Format.Wave(Wave)}");
         return Back();
     }
@@ -96,7 +109,7 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
         if (obstacles.Count > 0) { Fail("No se publicó. " + string.Join(" ", obstacles)); return Back(); }
         if (!baseCliente) kinds.Remove("excel_client");
         if (kinds.Count == 0) { Fail("No queda ningún entregable: permita descargar la base cliente o elija otro."); return Back(); }
-        var quotes = verbatims ? AnalysisController.Quotes(store.State(Study), Wave, await engine.OpenText(Study.DatasetKey!, Wave, "similar", ct)).Select(q => q.Text).Take(3).ToList() : [];
+        var quotes = verbatims && store.State(Study).HasText ? AnalysisController.Quotes(store.State(Study), Wave, await engine.OpenText(Study.DatasetKey!, Wave, "similar", ct)).Select(q => q.Text).Take(3).ToList() : [];
         store.AddPublication(Study, Wave, Shell.User.Name, DateTimeOffset.Now, kinds, verbatims, TimeSpan.FromHours(horas is 1 or 24 or 168 ? horas : 24), quotes);
         store.Log(Shell.User.Name, $"Publicó la ola {Format.Wave(Wave)} para {Study.ClientName}");
         Notify($"Ola {Format.Wave(Wave)} publicada para {Study.ClientName}.");
@@ -137,9 +150,8 @@ public sealed class PortalController(PlatformStore store, EngineClient engine) :
     public async Task<IActionResult> Dashboard(string publicacion, string? canal, string? zona, CancellationToken ct)
     {
         var (study, p) = Find(publicacion);
-        var filters = new Dictionary<string, string>();
-        if (AnalysisController.Channels.Contains(canal)) filters["channel"] = canal!;
-        if (AnalysisController.Zones.Contains(zona)) filters["zone"] = zona!;
+        var catalog = await engine.Questions(((EngineQuery)p.Snapshot).Study, ct);
+        var filters = AnalysisController.Filters(catalog, ("channel", canal), ("zone", zona));
         return View(new PortalDashboardPage(study, p, await engine.Cex((EngineQuery)p.Snapshot with { Filters = filters }, ct), filters.GetValueOrDefault("channel", "Todos"), filters.GetValueOrDefault("zone", "Todas")));
     }
 

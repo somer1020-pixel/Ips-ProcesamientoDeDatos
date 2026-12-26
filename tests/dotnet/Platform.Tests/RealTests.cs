@@ -1,0 +1,223 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Platform.Domain;
+using Platform.Infrastructure;
+using Xunit;
+
+namespace Platform.Tests;
+
+/// <summary>Aplicación con casos reales: SQL Server verdadero, motor iniciado por la aplicación y archivos SPSS inventados.</summary>
+public sealed class RealApp(string connection, string root) : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Local");
+        foreach (var (key, value) in new Dictionary<string, string>
+        {
+            ["ConnectionStrings:Platform"] = connection, ["Storage:Root"] = root, ["Engine:Command"] = Engine.Python, ["Engine:Arguments"] = "-m engine.cli",
+        }) builder.UseSetting(key, value);
+    }
+
+    public Browser Open() => new(CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true }));
+
+    public async Task WaitEngine()
+    {
+        var http = CreateClient();
+        for (var i = 0; i < 150; i++)
+        {
+            if (await (await http.GetAsync("/salud")).Content.ReadAsStringAsync() == "ok") return;
+            await Task.Delay(200);
+        }
+        throw new TimeoutException("El motor administrado no respondió.");
+    }
+}
+
+public sealed partial class RealTests : IAsyncLifetime
+{
+    private static readonly string? Server = Environment.GetEnvironmentVariable("PDD_SQL");
+    private const string Admin = "administracion@prueba.invalid", Password = "Clave-Inventada-2026";
+    private readonly string _root = Directory.CreateTempSubdirectory("pdd-real").FullName, _database = "Pdd_" + Guid.NewGuid().ToString("N");
+    private string Connection => new SqlConnectionStringBuilder(Server) { InitialCatalog = _database }.ConnectionString;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Server is not null)
+        {
+            SqlConnection.ClearAllPools();
+            await Execute(Server, $"IF DB_ID('{_database}') IS NOT NULL BEGIN ALTER DATABASE [{_database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{_database}] END");
+        }
+        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(_root, recursive: true);
+    }
+
+    private static async Task<object?> Execute(string connection, string sql)
+    {
+        await using var c = new SqlConnection(connection);
+        await c.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new SqlCommand(sql, c);
+        return await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Código TOTP de RFC 6238, calculado sin usar la aplicación.</summary>
+    public static string Totp(string key)
+    {
+        var bits = string.Concat(key.Select(c => Convert.ToString("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".IndexOf(c), 2).PadLeft(5, '0')));
+        var secret = Enumerable.Range(0, bits.Length / 8).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
+        var counter = BitConverter.GetBytes(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        if (BitConverter.IsLittleEndian) Array.Reverse(counter);
+        var hash = HMACSHA1.HashData(secret, counter);
+        var o = hash[^1] & 15;
+        return (((hash[o] & 127) << 24 | hash[o + 1] << 16 | hash[o + 2] << 8 | hash[o + 3]) % 1_000_000).ToString("D6");
+    }
+
+    [GeneratedRegex("id=\"clave-manual\"[^>]*>([A-Z2-7]+)<")] private static partial Regex Key();
+    [GeneratedRegex("id=\"clave-temporal\"[^>]*>([^<]+)<")] private static partial Regex Temporary();
+
+    private static async Task<(Browser Browser, string Key)> Enroll(RealApp app, string email, string password, string? change = null)
+    {
+        var b = app.Open();
+        var html = await (await b.Post("/ingresar", "/ingresar", new() { ["correo"] = email, ["clave"] = password })).Content.ReadAsStringAsync();
+        if (change is not null) html = await (await b.Post("/ingresar/nueva-clave", "/ingresar/nueva-clave", new() { ["clave"] = change, ["repetir"] = change })).Content.ReadAsStringAsync();
+        var key = Key().Match(html).Groups[1].Value;
+        Assert.NotEmpty(key);
+        await b.Post("/ingresar/activar", "/ingresar/codigo", new() { ["codigo"] = Totp(key) });
+        return (b, key);
+    }
+
+    private static async Task<string> Upload(Browser b, string study, string month, string file, bool replace = false)
+    {
+        var page = $"/estudios/{study}/nueva-ola";
+        using var form = new MultipartFormDataContent { { new StringContent(await b.TokenOf(page)), "__RequestVerificationToken" }, { new StringContent(month), "mes" } };
+        if (replace) form.Add(new StringContent("true"), "reemplazar");
+        var content = new ByteArrayContent(await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(content, "archivo", Path.GetFileName(file));
+        var r = await b.Http.PostAsync(page, form, TestContext.Current.CancellationToken);
+        Assert.True(r.IsSuccessStatusCode, $"{(int)r.StatusCode}");
+        return WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static async Task<string> Send(Browser b, string page, string url, Dictionary<string, string> fields)
+    {
+        var r = await b.Post(page, url, fields);
+        Assert.True(r.IsSuccessStatusCode, $"{url}: {(int)r.StatusCode}");
+        return WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Un_estudio_real_se_carga_se_calcula_y_sobrevive_a_un_reinicio()
+    {
+        Assert.SkipWhen(Server is null, "Defina PDD_SQL con la conexión a un SQL Server de pruebas.");
+        var files = Path.Combine(_root, "origen");
+        using (var p = System.Diagnostics.Process.Start(Engine.Python, [Path.Combine(Engine.Root, "tests/fixtures/crear_sav.py"), files])) { await p.WaitForExitAsync(TestContext.Current.CancellationToken); Assert.Equal(0, p.ExitCode); }
+        string id, key;
+        const string wave1 = "/olas/2026-10", wave2 = "/olas/2026-11";
+
+        await using (var app = new RealApp(Connection, _root))
+        {
+            await app.WaitEngine();
+            // La primera cuenta no se puede crear desde otro equipo.
+            Assert.Contains("mismo servidor", await app.Open().Html("/configurar"));
+            var accounts = app.Services.GetRequiredService<AccountDirectory>();
+            Assert.NotNull(await accounts.CreateFirst(Admin, "Persona de Prueba", "corta"));
+            Assert.Null(await accounts.CreateFirst(Admin, "Persona de Prueba", Password));
+            Assert.NotNull(await accounts.CreateFirst("otra@prueba.invalid", "Otra", Password));
+
+            var wrong = await app.Open().Post("/ingresar", "/ingresar", new() { ["correo"] = Admin, ["clave"] = "Demo-2026" });
+            Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+            (var admin, key) = await Enroll(app, Admin, Password);
+
+            var store = app.Services.GetRequiredService<PlatformStore>();
+            Assert.Empty(store.Clients);
+            await Send(admin, "/administracion", "/administracion/clientes", new() { ["nombre"] = "Cliente inventado" });
+            await Send(admin, "/estudios", "/estudios", new() { ["nombre"] = "Atención", ["cliente"] = store.Clients[0].Id, ["modulo"] = "CEX", ["origen"] = "SPSS" });
+            var user = store.Users.Single();
+            id = store.StudiesFor(user).Single().Id;
+            Study Study() => store.StudiesFor(user).Single();
+
+            Assert.Contains("300 casos", await Upload(admin, id, "2026-10", Path.Combine(files, "ola-2026-10.sav")));
+            Assert.Contains("huella es idéntica", await Upload(admin, id, "2026-09", Path.Combine(files, "ola-2026-10.sav")));
+            var mapping = await admin.Html($"/estudios/{id}{wave1}/mapeo");
+            Assert.Contains("Protegida", mapping);
+            Assert.DoesNotContain("912345", mapping);
+
+            await Send(admin, $"/estudios/{id}{wave1}/mapeo", $"/estudios/{id}{wave1}/mapeo/aprobar-sugeridas", []);
+            foreach (var m in store.State(Study()).Mapping.Where(m => m.Status == MappingStatus.Suggested).ToList())
+                await Send(admin, $"/estudios/{id}{wave1}/mapeo", $"/estudios/{id}{wave1}/mapeo-real", new() { ["variable"] = m.Name, ["decision"] = "aprobar", ["concepto"] = m.Concept!, ["nombre"] = m.Alias, ["escala"] = m.Scale ?? "", ["especiales"] = m.Special });
+            Assert.Empty(store.Blockers(Study()));
+            // Cifras calculadas a mano en crear_sav.py.
+            var dashboard = await admin.Html($"/estudios/{id}/cex");
+            Assert.Contains("63,2%", dashboard);
+            Assert.Contains("22,2", dashboard);
+
+            // Un corte imposible no cambia nada.
+            var version = store.State(Study()).MappingVersion;
+            await Send(admin, $"/estudios/{id}{wave1}/mapeo", $"/estudios/{id}{wave1}/mapeo-real", new() { ["variable"] = "P1", ["decision"] = "aprobar", ["concepto"] = "cex.satisfaction_overall", ["nombre"] = "Satisfacción", ["escala"] = "1 a 7", ["favorables"] = "5-7", ["desfavorables"] = "1-5" });
+            Assert.Equal(version, store.State(Study()).MappingVersion);
+
+            // Segunda ola: un ID repetido bloquea hasta decidir.
+            await Upload(admin, id, "2026-11", Path.Combine(files, "ola-2026-11.sav"));
+            Assert.Contains(store.Blockers(Study()), b => b.Contains("error"));
+            Assert.Equal(["202610"], store.CalculableWaves(Study()));
+            await Send(admin, $"/estudios/{id}{wave2}/carga", $"/estudios/{id}{wave2}/carga/duplicados", []);
+            Assert.Equal(300, Study().Waves[^1].Cases);
+
+            // Cambio de cuestionario: la zona nueva.
+            var changes = store.State(Study()).ChangeKeys.Count;
+            Assert.True(changes > 0);
+            for (var i = 0; i < changes; i++) await Send(admin, $"/estudios/{id}{wave2}/cambios", $"/estudios/{id}{wave2}/cambios", new() { ["cambio"] = $"{i}", ["resolucion"] = "New" });
+            await Send(admin, $"/estudios/{id}{wave2}/cambios", $"/estudios/{id}{wave2}/cambios/aplicar", []);
+            Assert.Equal(["202610", "202611"], store.CalculableWaves(Study()));
+            foreach (var url in new[] { $"{wave2}/carga", $"{wave2}/mapeo", $"{wave2}/mapeo?variable=P1", $"{wave2}/cambios", $"{wave2}/ponderacion", $"{wave2}/ponderacion?metodo=rim", $"{wave2}/abiertas/P14", "/tablas/estandar", "/cex", "/drivers", $"{wave2}/entregables" })
+                await admin.Html($"/estudios/{id}{url}");
+
+            // Peso por metas y entregable.
+            var fields = new List<KeyValuePair<string, string>> { new("metodo", "rim"), new("minimo", "0,2"), new("maximo", "5"), new("iteraciones", "100"), new("convergencia", "0,0001"), new("cat", "Sexo|Hombre"), new("meta", "40"), new("cat", "Sexo|Mujer"), new("meta", "60") };
+            var weighted = await admin.PostMany($"/estudios/{id}{wave2}/ponderacion", $"/estudios/{id}{wave2}/ponderacion", fields);
+            Assert.True(weighted.IsSuccessStatusCode);
+            Assert.Equal("peso_v1", store.State(Study()).WeightName);
+            await Send(admin, $"/estudios/{id}{wave2}/entregables", $"/estudios/{id}{wave2}/entregables/generar", new() { ["tipo"] = "excel_client" });
+            Assert.Single(store.State(Study()).Artifacts);
+
+            // Quien no tiene acceso recibe 404; con acceso, entra. Restablecer cierra la sesión.
+            var created = await admin.Post("/administracion", "/administracion/usuarios", new() { ["nombre"] = "Ana Inventada", ["correo"] = "ana@prueba.invalid", ["rol"] = Roles.Analyst });
+            var temporary = Temporary().Match(await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Groups[1].Value;
+            var (analyst, _) = await Enroll(app, "ana@prueba.invalid", temporary, "Otra-Clave-Inventada-1");
+            Assert.Equal(HttpStatusCode.NotFound, await analyst.Status($"/estudios/{id}/cex"));
+            var ana = store.Users.Single(u => u.Email.StartsWith("ana"));
+            await Send(admin, "/administracion", $"/administracion/usuarios/{ana.Id}/estudios", new() { ["estudios"] = id });
+            Assert.Equal(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}/cex"));
+            await Send(admin, "/administracion", $"/administracion/usuarios/{ana.Id}/restablecer", []);
+            Assert.Contains("Contraseña", await analyst.Html("/estudios"));
+        }
+
+        await using (var app = new RealApp(Connection, _root))
+        {
+            await app.WaitEngine();
+            var b = app.Open();
+            await b.Post("/ingresar", "/ingresar", new() { ["correo"] = Admin, ["clave"] = Password });
+            await b.Post("/ingresar/codigo", "/ingresar/codigo", new() { ["codigo"] = Totp(key) });
+            Assert.Contains("63", await b.Html($"/estudios/{id}/cex"));
+            var store = app.Services.GetRequiredService<PlatformStore>();
+            var study = store.StudiesFor(store.Users.Single(u => u.Role == Roles.Admin)).Single();
+            Assert.Equal(["202610", "202611"], store.CalculableWaves(study));
+            Assert.Equal("peso_v1", store.State(study).WeightName);
+            Assert.NotEmpty(store.State(study).Artifacts.Single().Value.Content);
+            Assert.Contains(store.Audit(), a => a.Action.Contains("Resolvió ID duplicados"));
+        }
+        // La auditoría no se puede modificar ni desde fuera de la aplicación.
+        await Assert.ThrowsAsync<SqlException>(() => Execute(Connection, "DELETE FROM AuditEvent"));
+        // Los datos personales solo existen en el archivo original.
+        Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(_root, "studies"), "*.json", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("Persona inventada"));
+    }
+
+}

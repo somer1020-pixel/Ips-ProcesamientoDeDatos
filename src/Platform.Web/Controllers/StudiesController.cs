@@ -24,6 +24,8 @@ public sealed class StudiesController(PlatformStore store, JobQueue jobs) : Page
             var title = $"{s.ClientName} · {s.Name}";
             if (Shell.CanProcess && !state.ChangesApplied)
                 decisions.Add(new(title, state.PendingChanges > 0 ? $"{state.PendingChanges} cambios de cuestionario sin resolver en la ola {Format.Wave(s.LastWave!)}. El cálculo está detenido." : "Los cambios están resueltos y falta aplicarlos.", "Resolver cambios", $"{path}/cambios"));
+            if (Shell.CanProcess && state is { Real: true, PendingMappings: 0 } && state.File(s.LastWave!) is { Blocking: > 0 })
+                decisions.Add(new(title, $"La ola {Format.Wave(s.LastWave!)} tiene errores que bloquean el cálculo.", "Revisar carga", $"{path}/carga"));
             if (Shell.CanProcess && state is { HasDuplicates: true, DuplicatesResolved: false })
                 decisions.Add(new(title, $"La ola {Format.Wave(s.LastWave!)} tiene ID duplicados que bloquean el cálculo.", "Revisar carga", $"{path}/carga"));
             if (Shell.CanProcess && state.PendingMappings > 0)
@@ -41,6 +43,7 @@ public sealed class StudiesController(PlatformStore store, JobQueue jobs) : Page
         if (!state.ChangesApplied) return ("danger", "Detenido por cambios");
         if (state is { HasDuplicates: true, DuplicatesResolved: false }) return ("danger", "Con ID duplicados");
         if (state.PendingMappings > 0) return ("warning", "Mapeo pendiente");
+        if (store.Blockers(s).Count > 0) return state.Problems.Count > 0 ? ("warning", "Mapeo incompleto") : ("danger", "Con errores de carga");
         if (store.PublicationsOf(s.Id).Any(p => p.Wave == s.LastWave)) return ("success", "Publicado");
         return Shell.ReviewsOf(s) > 0 ? ("info", "En revisión") : ("neutral", "Listo para calcular");
     }
@@ -49,15 +52,16 @@ public sealed class StudiesController(PlatformStore store, JobQueue jobs) : Page
     public IActionResult Create(string? nombre, string? cliente, StudyModule? modulo, string? origen)
     {
         nombre = nombre?.Trim();
-        var client = PlatformStore.Clients.FirstOrDefault(c => c.Id == cliente);
-        if (string.IsNullOrEmpty(nombre) || nombre.Length > 80 || client is null || modulo is null || !ModelState.IsValid || origen is not ("SPSS" or "MDD/DDF"))
+        var client = store.Clients.FirstOrDefault(c => c.Id == cliente);
+        if (string.IsNullOrEmpty(nombre) || nombre.Length > 80 || client is null || modulo is null || !ModelState.IsValid || origen is not ("SPSS" or "MDD/DDF")
+            || store.Real && (modulo != StudyModule.CEX || origen != "SPSS"))
         {
-            Fail("Escriba un nombre de hasta 80 caracteres y elija cliente, módulo y origen.");
+            Fail($"Escriba un nombre de hasta 80 caracteres y elija cliente, módulo y origen.{(store.Real ? " Con casos reales solo está disponible CEX desde SPSS." : "")}");
             return Back("/estudios");
         }
-        store.AddStudy(Shell.User, nombre, client, modulo.Value, origen);
+        var study = store.AddStudy(Shell.User, nombre, client, modulo.Value, origen);
         Notify($"Se creó el estudio «{nombre}». Falta cargar su primera ola.");
-        return Back("/estudios");
+        return Back(store.Real ? $"/estudios/{study.Id}/nueva-ola" : "/estudios");
     }
 
     [HttpGet("/trabajos")]

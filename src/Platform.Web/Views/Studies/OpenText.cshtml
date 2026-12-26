@@ -9,7 +9,7 @@
     int Of(Code c) => Model.All.Where(r => r.Codes.Any(n => n == c.Number || s.Codes.First(x => x.Number == n).Parent == c.Number)).Sum(r => r.Group.Cases);
     string Names(IReadOnlyList<int> codes) => string.Join(", ", codes.Select(n => $"{n} {s.Codes.First(c => c.Number == n).Label}"));
 }
-<div class="entre"><div class="pila gap4"><h1>Preguntas abiertas</h1><p class="sub">P14 «Comentario sobre su experiencia» · @Format.Integer(Model.Data.Answered) respuestas de @Format.Integer(Model.Data.Cases) casos</p></div>
+<div class="entre"><div class="pila gap4"><h1>Preguntas abiertas</h1><p class="sub">@Model.Data.Title · @Format.Integer(Model.Data.Answered) respuestas de @Format.Integer(Model.Data.Cases) casos</p></div>
 <div class="fila"><a class="btn sec" href="@root/excel?agrupar=@Model.Mode">Exportar a Excel</a>
 <form method="post" action="@root/importar" enctype="multipart/form-data" asp-antiforgery="true"><input type="hidden" name="agrupar" value="@Model.Mode"><input id="importar" type="file" name="archivo" accept=".xlsx" data-auto class="visually-hidden" tabindex="-1" aria-label="Archivo de codificación"><button type="button" class="btn sec" data-pick="importar">Importar codificación</button></form>
 <button class="btn" form="codificar" name="accion" value="revisar">Marcar como revisada</button></div></div>

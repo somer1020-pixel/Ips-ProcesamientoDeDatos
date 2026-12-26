@@ -6,6 +6,5 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Product>ProcesamientoDeDatos</Product>
     <Version>0.1.0</Version>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 </Project>

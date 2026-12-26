@@ -24,17 +24,33 @@
 }
 <div class="cols">
 <div class="c1"><section class="card pila3"><h2>Configuración</h2>
-<div class="seg" role="group" aria-label="Método" style="align-self: flex-start">@{ Method("existing", "Existente"); Method("cells", "Celdas"); Method("rim", "Rim"); }</div>
+<div class="seg" role="group" aria-label="Método" style="align-self: flex-start">@{ if (Shell.Real) { Method("none", "Sin ponderar"); } if (!Shell.Real || Model.Options.HasWeight) { Method("existing", "Existente"); } Method("cells", "Celdas"); Method("rim", "Rim"); }</div>
 <div class="fila"><div class="campo f1"><label for="minimo">Peso mínimo</label><input id="minimo" name="minimo" class="inp" inputmode="decimal" value="@Format.Number(c.Rules.WeightMin, 2)"></div><div class="campo f1"><label for="maximo">Peso máximo</label><input id="maximo" name="maximo" class="inp" inputmode="decimal" value="@Format.Number(c.Rules.WeightMax, 2)"></div></div>
 <div class="fila"><div class="campo f1"><label for="iteraciones">Iteraciones máximas</label><input id="iteraciones" name="iteraciones" class="inp" inputmode="numeric" value="@c.Rules.MaxIterations"></div><div class="campo f1"><label for="convergencia">Convergencia</label><input id="convergencia" name="convergencia" class="inp" inputmode="decimal" value="@Small(c.Rules.Tolerance)"></div></div>
-<div class="aviso warning">Los límites y el criterio de convergencia son valores iniciales hasta que el equipo los confirme en Administración.</div></section></div>
+<div class="aviso warning">Los límites y el criterio de convergencia son valores iniciales hasta que el equipo los confirme en Administración.</div></section>
+@if (Shell.Real && c.Method is "rim" or "cells")
+{
+<section class="card pila3"><div class="entre"><h2>Metas (%)</h2><button class="btn sec mini" name="metodo" value="@c.Method">Recalcular</button></div>
+<p class="muted">@(c.Method == "rim" ? "Complete las variables que quiera ajustar. Deje vacías las demás." : "Una meta por cada combinación.") Cada variable debe sumar 100%.</p>
+@foreach (var v in Model.Options.Variables.Where(v => v.Method == c.Method))
+{
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 50%">@v.Name</th><th scope="col" class="n" style="width: 25%">En la ola</th><th scope="col" class="n" style="width: 25%">Meta</th></tr></thead><tbody>
+@foreach (var o in v.Rows) { var goal = c.Targets?.GetValueOrDefault(v.Name)?.GetValueOrDefault(o.Label, double.NaN) ?? double.NaN;
+<tr><th scope="row">@o.Label</th><td class="n">@Format.Number(o.Unweighted)</td><td class="n"><input type="hidden" name="cat" value="@v.Name|@o.Label"><input class="inp mini" style="width: 76px" inputmode="decimal" name="meta" aria-label="Meta de @v.Name: @o.Label" value="@(double.IsNaN(goal) ? "" : Small(goal))"></td></tr> }
+</tbody></table></div>
+}
+@if (Model.Options.Variables.All(v => v.Method != c.Method)) { <p class="muted">Asocie sexo, edad, zona o canal en Mapeo para usar metas.</p> }
+</section>
+}
+</div>
 @if (Model.Report is { } r)
 {
 <div class="pila3 c2">
+@if (r.Rows.Count > 0) {
 <section class="card pila3"><h2>Metas frente a resultados (%)</h2>
 <div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 36%">Variable</th><th scope="col" class="n" style="width: 16%">Sin ponderar</th><th scope="col" class="n" style="width: 16%">Meta</th><th scope="col" class="n" style="width: 16%">Ponderado</th><th scope="col" class="n" style="width: 16%">Diferencia</th></tr></thead><tbody>
 @foreach (var x in r.Rows) { <tr><th scope="row">@x.Label</th><td class="n">@Format.Number(x.Unweighted)</td><td class="n">@Format.Number(x.Target)</td><td class="n">@Format.Number(x.Weighted)</td><td class="n">@Format.Number(x.Weighted - x.Target)</td></tr> }
-</tbody></table></div></section>
+</tbody></table></div></section> }
 <section class="card pila3"><h2>Distribución de pesos</h2>
 <div class="grafico bajo" role="img" aria-label="Distribución de pesos por tramo" data-chart="@Ui.Data(new { type = "bars", labels = r.Histogram.Select(b => Format.Number(b.Start)), values = r.Histogram.Select(b => b.Cases) })"></div>
 <p class="cap">Casos por tramo de peso. Cada etiqueta es el inicio del tramo.</p></section>
@@ -42,4 +58,4 @@
 }
 </div>
 </form>
-<form method="post" action="@root" id="usar" asp-antiforgery="true" hx-boost="true"><input type="hidden" name="metodo" value="@c.Method"><input type="hidden" name="minimo" value="@c.Rules.WeightMin.ToString(System.Globalization.CultureInfo.InvariantCulture)"><input type="hidden" name="maximo" value="@c.Rules.WeightMax.ToString(System.Globalization.CultureInfo.InvariantCulture)"><input type="hidden" name="iteraciones" value="@c.Rules.MaxIterations"><input type="hidden" name="convergencia" value="@c.Rules.Tolerance.ToString(System.Globalization.CultureInfo.InvariantCulture)"></form>
+<form method="post" action="@root" id="usar" asp-antiforgery="true" hx-boost="true"><input type="hidden" name="metodo" value="@c.Method"><input type="hidden" name="minimo" value="@c.Rules.WeightMin.ToString(System.Globalization.CultureInfo.InvariantCulture)"><input type="hidden" name="maximo" value="@c.Rules.WeightMax.ToString(System.Globalization.CultureInfo.InvariantCulture)"><input type="hidden" name="iteraciones" value="@c.Rules.MaxIterations"><input type="hidden" name="convergencia" value="@c.Rules.Tolerance.ToString(System.Globalization.CultureInfo.InvariantCulture)">@if (c.Targets is not null) { foreach (var (name, goal) in c.Targets) { foreach (var (label, value) in goal) {<input type="hidden" name="cat" value="@name|@label"><input type="hidden" name="meta" value="@value.ToString(System.Globalization.CultureInfo.InvariantCulture)">} } }</form>

@@ -14,6 +14,7 @@ CONCEPTS = {
 """Concepto → columna interna."""
 COLUMNS = {"cex.satisfaction_overall": "sat", "cex.nps": "nps", "cex.ces": "ces", "cex.channel": "channel", "cex.journey_stage": "reason",
            "class.sex": "sex", "class.age": "age", "class.zone": "zone"}
+MAX_ATTRIBUTES = 30
 SCALES = {"cex.satisfaction_overall", "cex.nps", "cex.ces", "cex.attribute"}
 
 _ID = re.compile(r"^(id|folio|serial|respondent serial|respondent id|respid|resp id|sbjnum|record|id encuesta|id caso|idencuesta|numero encuesta|n encuesta|uuid)$")
@@ -60,7 +61,7 @@ def _fits(kind: str, v: dict[str, Any]) -> bool:
         case "cat":
             return 2 <= len(v["options"]) and (v["kind"] == "text" or v.get("labeled", False))
         case "text":
-            return v["kind"] == "text" and not v["options"] or v["kind"] == "text" and v.get("distinct", 0) > 30
+            return v["kind"] == "text" and not v.get("labeled", False)
         case _:
             return v["kind"] == "num"
 
@@ -90,8 +91,10 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for v in usable:
         if v["name"] not in taken and _fits("scale", v) and (b := battery(v["name"])):
             groups.setdefault((b, v["low"], v["high"]), []).append(v)
+    room = MAX_ATTRIBUTES
     for members in groups.values():
-        if len(members) >= 2:
+        if 2 <= len(members) <= room:
+            room -= len(members)
             for v, name in zip(members, short_names([m["label"] for m in members])):
                 found[v["name"]] = "cex.attribute", 75, name
     out = []

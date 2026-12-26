@@ -66,7 +66,7 @@ class DriversRequest(Query):
 
 
 LABELS = {**real.LABELS, "category_user": "Categoría"}
-MAX_BANNER, MAX_FILTER = 20, 12
+MAX_BANNER, MAX_FILTER, MAX_DRIVERS = 20, 12, 14
 
 
 @lru_cache(maxsize=8)
@@ -406,6 +406,8 @@ def driver_analysis(q: DriversRequest) -> dict[str, Any]:
     used = [a for a in ds.attributes if df.filter(pl.col(a.column) >= 0).height >= q.rules.min_base]
     if "sat" not in ds.cuts or len(used) < 2:
         raise ValueError("Los drivers necesitan la satisfacción general y al menos dos atributos con base suficiente en esta ola.")
+    if len(used) > MAX_DRIVERS:
+        raise ValueError(f"El reparto exacto de Shapley admite hasta {MAX_DRIVERS} atributos y el estudio tiene {len(used)}. Deje los demás sin concepto en Mapeo.")
     y, x = cex.driver_matrix(df, used)
     try:
         a = drivers.analyze(y, x, q.missing)

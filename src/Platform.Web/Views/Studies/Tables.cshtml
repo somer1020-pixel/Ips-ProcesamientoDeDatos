@@ -18,7 +18,8 @@
 <h2>Columnas</h2>
 <ul class="lista"><li><span>Total</span><span class="cap" style="padding: 7px 10px">Siempre</span></li>@foreach (var x in p.Banners) {<li><span>@banners[x].Label</span><button class="btn quieto mini" name="quitar" value="@x" aria-label="Quitar @banners[x].Label">Quitar</button></li>}</ul>
 <div class="campo"><label for="agregarColumna">Agregar banner</label><select id="agregarColumna" name="agregarColumna" class="inp" data-auto><option value="">Elegir…</option>@foreach (var x in Model.Catalog.Banners.Where(x => !p.Banners.Contains(x.Id))) {<option value="@x.Id">@x.Label</option>}</select></div>
-<div class="campo"><label for="zona">Filtro</label><select id="zona" name="zona" class="inp" data-auto><option value="">Sin filtro</option>@foreach (var z in banners["zone"].Options) {<option value="@z" selected="@(z == p.Zone)">Zona @z</option>}</select></div></section>
+@if (Model.Catalog.Filter("zone").Count > 0) {
+<div class="campo"><label for="zona">Filtro</label><select id="zona" name="zona" class="inp" data-auto><option value="">Sin filtro</option>@foreach (var z in Model.Catalog.Filter("zone")) {<option value="@z" selected="@(z == p.Zone)">Zona @z</option>}</select></div>}</section>
 <section class="card pila3"><h2>Opciones</h2>
 <div class="campo"><label for="porcentaje">Porcentajes</label><select id="porcentaje" name="porcentaje" class="inp" data-auto>@foreach (var (v, t) in new[] { ("column", "Por columna"), ("row", "Por fila"), ("total", "Sobre el total") }) {<option value="@v" selected="@(v == p.Percent)">@t</option>}</select></div>
 <div class="campo"><label for="ponderado">Peso</label><select id="ponderado" name="ponderado" class="inp" data-auto><option value="true" selected="@p.Weighted">@Model.State.WeightName</option><option value="false" selected="@(!p.Weighted)">Sin ponderar</option></select></div>

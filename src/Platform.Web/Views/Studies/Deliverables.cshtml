@@ -20,7 +20,7 @@
 {
     var (file, status) = Store.Deliverable(study, w, k.Kind);
     <tr><th scope="row"><label class="chk"><input type="checkbox" form="publicar" name="sel" value="@k.Kind" checked="@Model.Chosen.Contains(k.Kind)" hx-get="@root" hx-include="[name=sel]" hx-trigger="change"><span><strong class="fuerte">@k.Name</strong><br><span class="cap">@k.Description</span></span></label></th>
-    <td class="n">@(file is null ? "–" : Format.Bytes(file.Content.Length))</td><td>@Ui.Review(status)</td><td><div class="fila">
+    <td class="n">@(file is null ? "–" : Format.Bytes(file.Size))</td><td>@Ui.Review(status)</td><td><div class="fila">
     @if (file is not null)
     {
         <a class="btn sec mini" href="@root/archivo/@k.Kind">Abrir</a>
@@ -44,12 +44,14 @@ else
 }
 <p class="cap">Los valores se leen de cada archivo ya generado. Si uno difiere, la publicación se bloquea.</p></section>
 <section class="card pila3"><h2>Base cliente en Excel</h2>
-<p>NOMBRE, TELEFONO y EMAIL quedan siempre fuera.</p>
+@if (s.Real) { var personal = s.Mapping.Where(m => m.Personal).Select(m => m.Name).ToList();
+<p>@(personal.Count == 0 ? "No se detectaron variables con datos personales. Revise el mapeo antes de publicar." : $"{string.Join(", ", personal)} {(personal.Count == 1 ? "queda" : "quedan")} siempre fuera.") Los comentarios abiertos tampoco se incluyen.</p> }
+else { <p>NOMBRE, TELEFONO y EMAIL quedan siempre fuera.</p> }
 <p class="muted">Cada encabezado lleva el código de la pregunta. Incluye la hoja Diccionario. Tiene una fila por encuesta, por eso la supresión por base mínima no se aplica: requiere permiso explícito en cada publicación.</p></section>
 </div>
 <div class="pila3 c1">
 <form class="card pila3" id="publicar" method="post" action="@root/publicar" asp-antiforgery="true" hx-boost="true" data-confirm="Se publicará la ola @wave para @study.ClientName. ¿Continuar?"><h2>Publicar para @study.ClientName</h2>
-<p>@Model.Chosen.Count @(Model.Chosen.Count == 1 ? "entregable seleccionado" : "entregables seleccionados"). @{ var readers = PlatformStore.Users.Count(u => u.ClientId == study.ClientId); }@(readers == 0 ? "El cliente todavía no tiene usuarios." : readers == 1 ? "Un usuario del cliente los podrá ver y descargar." : $"{readers} usuarios del cliente los podrán ver y descargar.")</p>
+<p>@Model.Chosen.Count @(Model.Chosen.Count == 1 ? "entregable seleccionado" : "entregables seleccionados"). @{ var readers = Store.Users.Count(u => u.ClientId == study.ClientId); }@(readers == 0 ? "El cliente todavía no tiene usuarios." : readers == 1 ? "Un usuario del cliente los podrá ver y descargar." : $"{readers} usuarios del cliente los podrán ver y descargar.")</p>
 @if (Model.Obstacles.Count > 0) { <div class="aviso warning"><strong>Todavía no se puede publicar.</strong>@foreach (var o in Model.Obstacles) {<span>@o</span>}</div> }
 else { <div class="aviso success">Todo está aprobado, coincide y sus reglas están confirmadas.</div> }
 <div class="pila" style="gap: 0"><label class="chk"><input type="checkbox" name="baseCliente" value="true">Permitir descargar la base cliente</label><label class="chk"><input type="checkbox" name="verbatims" value="true" checked>Mostrar verbatims autorizados</label></div>
