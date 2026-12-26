@@ -114,6 +114,14 @@ public sealed partial class RealTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Ningun_controlador_ni_vista_usa_la_base_directamente()
+    {
+        var web = Path.Combine(Engine.Root, "src/Platform.Web");
+        var files = Directory.EnumerateFiles(Path.Combine(web, "Controllers"), "*.cs").Concat(Directory.EnumerateFiles(Path.Combine(web, "Views"), "*.cshtml", SearchOption.AllDirectories));
+        Assert.DoesNotContain(files, f => File.ReadAllText(f) is var t && (t.Contains("PlatformDb") || t.Contains("SqlStorage")));
+    }
+
+    [Fact]
     public async Task Un_estudio_real_se_carga_se_calcula_y_sobrevive_a_un_reinicio()
     {
         Assert.SkipWhen(Server is null, "Defina PDD_SQL con la conexión a un SQL Server de pruebas.");
@@ -174,7 +182,7 @@ public sealed partial class RealTests : IAsyncLifetime
             // Cambio de cuestionario: la zona nueva.
             var changes = store.State(Study()).ChangeKeys.Count;
             Assert.True(changes > 0);
-            for (var i = 0; i < changes; i++) await Send(admin, $"/estudios/{id}{wave2}/cambios", $"/estudios/{id}{wave2}/cambios", new() { ["cambio"] = $"{i}", ["resolucion"] = "New" });
+            for (var i = 0; i < changes; i++) await Send(admin, $"/estudios/{id}{wave2}/cambios", $"/estudios/{id}{wave2}/cambios", new() { ["cambio"] = $"{i}", ["resolucion"] = "Equivalent" });
             await Send(admin, $"/estudios/{id}{wave2}/cambios", $"/estudios/{id}{wave2}/cambios/aplicar", []);
             Assert.Equal(["202610", "202611"], store.CalculableWaves(Study()));
             foreach (var url in new[] { $"{wave2}/carga", $"{wave2}/mapeo", $"{wave2}/mapeo?variable=P1", $"{wave2}/cambios", $"{wave2}/ponderacion", $"{wave2}/ponderacion?metodo=rim", $"{wave2}/abiertas/P14", "/tablas/estandar", "/cex", "/drivers", $"{wave2}/entregables" })

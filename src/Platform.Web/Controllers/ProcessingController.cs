@@ -277,7 +277,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
             var count = s.ChangeKeys.Count;
             try { await Workflow.ApplyChanges(Study, ct); }
             catch (EngineDataException e) { Fail(e.Message); return Back(Url_("cambios")); }
-            store.Log(Shell.User.Name, $"Aplicó {count} cambios de cuestionario, ola {Format.Wave(Study.LastWave!)}");
+            store.Log(Shell.User.Name, $"Aplicó {(count == 1 ? "un cambio" : $"{count} cambios")} de cuestionario, ola {Format.Wave(Study.LastWave!)}");
             if (State.ChangesApplied) Notify("Cambios aplicados.");
             return Back(Url_(State.ChangesApplied ? "ponderacion" : "cambios"));
         }

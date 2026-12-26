@@ -114,7 +114,8 @@ if (!demo.Enabled)
     if (app.Configuration.GetValue("Database:Migrate", false))
     {
         await using var db = await app.Services.GetRequiredService<IDbContextFactory<PlatformDb>>().CreateDbContextAsync();
-        await db.Database.MigrateAsync();
+        try { await db.Database.MigrateAsync(); }
+        catch (Microsoft.Data.SqlClient.SqlException e) { throw new InvalidOperationException("No se pudo abrir la base de datos. Compruebe que SQL Server esté instalado e iniciado, y la conexión de ConnectionStrings:Platform. En Visual Studio, instale el componente «SQL Server Express LocalDB».", e); }
     }
     var accounts = app.Services.GetRequiredService<AccountDirectory>();
     await accounts.Refresh();

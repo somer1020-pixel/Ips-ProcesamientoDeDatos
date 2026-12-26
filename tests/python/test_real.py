@@ -175,6 +175,16 @@ def test_user_missing_and_zsav(api, tmp_path):
     assert c["n"] == 60 and c["net"] == pytest.approx(100)
 
 
+def test_a_new_category_is_not_a_new_scale(api, tmp_path):
+    first = upload(api, tmp_path, F1, cases())
+    data = cases() | {"FECHA": [dt.date(2026, 12, 5)] * 100, "D2": [1.0 + i % 4 for i in range(100)]}
+    upload(api, tmp_path, F2, data, values=VALUES | {"D2": {1.0: "Norte", 2.0: "Centro", 3.0: "Sur", 4.0: "Austral"}})
+    waves = [dict(wave="202611", file=F1), dict(wave="202612", file=F2)]
+    r = save(api, approve(first), waves).json()
+    found = api.get(f"/studies/{r['key']}/wave-changes").json()["changes"]
+    assert [(c["title"], c["names"], c["suggestion"]) for c in found] == [("Opciones agregadas", ["D2"], "Equivalent")]
+
+
 def test_second_wave_rename_recode_and_scale(api, tmp_path):
     first = upload(api, tmp_path, F1, cases())
     data = cases() | {"FECHA": [dt.date(2026, 12, 5)] * 100, "D1": [2.0 if i % 2 else 1.0 for i in range(100)]}

@@ -14,6 +14,19 @@ jobs:
         run: ./scripts/revisar-datos.sh
   pruebas:
     runs-on: ubuntu-latest
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2025-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Solo-Para-Pruebas-2026
+        ports: ['1433:1433']
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Solo-Para-Pruebas-2026 -Q 'SELECT 1'"
+          --health-interval 5s --health-retries 30
+    env:
+      PDD_SQL: Server=localhost;User Id=sa;Password=Solo-Para-Pruebas-2026;TrustServerCertificate=true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -31,11 +44,24 @@ jobs:
           uv run pytest -q
       - name: Aplicación web y lector
         run: dotnet test --solution ProcesamientoDeDatos.slnx
+      - name: Script SQL al día
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/Platform.Infrastructure
+          docker exec -i "${{ job.services.sql.id }}" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Solo-Para-Pruebas-2026 -b -Q 'CREATE DATABASE Script'
+          for i in 1 2; do docker exec -i "${{ job.services.sql.id }}" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Solo-Para-Pruebas-2026 -d Script -b < docs/sql/crear-base.sql > /dev/null; done
       - name: Recorrido en navegador
         run: |
           npm install --no-save --prefix "$RUNNER_TEMP/navegador" playwright@1
           export NODE_PATH="$RUNNER_TEMP/navegador/node_modules"
           node "$NODE_PATH/playwright/cli.js" install --with-deps chromium
           setsid ./scripts/iniciar.sh > app.log 2>&1 &
-          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:5080/ingresar && break; sleep 1; done
+          app=$!
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:5080/salud && break; sleep 1; done
           node tests/e2e/recorrido.cjs || { cat app.log; exit 1; }
+          kill -- -"$app"; sleep 3
+          export ConnectionStrings__Platform="$PDD_SQL;Database=Recorrido" Storage__Root="$RUNNER_TEMP/datos"
+          setsid ./scripts/iniciar.sh real > real.log 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:5080/salud && break; sleep 1; done
+          engine/.venv/bin/python tests/fixtures/crear_sav.py "$RUNNER_TEMP/olas"
+          node tests/e2e/recorrido-real.cjs "$RUNNER_TEMP/olas" || { cat real.log; exit 1; }

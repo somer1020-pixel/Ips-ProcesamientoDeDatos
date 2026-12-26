@@ -28,6 +28,7 @@ function totp(key) {
 
   async function check(name) {
     await page.waitForLoadState('networkidle');
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-chart]')].every((e) => e.querySelector('svg path')), null, { timeout: 5000 }).catch(() => {});
     const seen = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - innerWidth,
       empty: [...document.querySelectorAll('[data-chart]')].filter((e) => !e.querySelector('svg path')).length,
@@ -102,11 +103,50 @@ function totp(key) {
   await visit(`/estudios/${study}/drivers`, '17-drivers');
   await visit(`${two}/abiertas/P14`, '18-abiertas');
   await page.goto(`${base}${two}/entregables`);
-  await page.click('button:has-text("Generar todo")'); await page.waitForSelector('text=Generado con las versiones');
+  await page.click('button:has-text("Generar todos")'); await page.waitForSelector('text=Generado con las versiones');
   await check('19-entregables');
   const text = await page.innerText('main');
   assert.ok(text.includes('NOMBRE_CLIENTE') && !text.includes('Persona inventada'), 'datos personales protegidos');
   await visit('/administracion', '20-administracion');
+
+  // Publicación: reglas confirmadas, entregables aprobados y un cliente con su propia cuenta.
+  for (const rule of ['csat', 'min_base', 'warn_base', 'ces', 'weights']) {
+    const button = page.locator(`form[action="/administracion/reglas/${rule}"] button`);
+    assert.equal(await button.count(), 1, `regla ${rule}`);
+    await button.click(); await page.waitForLoadState('networkidle'); await page.goto(base + '/administracion');
+  }
+  await page.goto(`${base}${two}/entregables`); await page.click('text=/Regenerar todos|Generar todos/'); await page.waitForSelector('text=Generado con las versiones');
+  for (const state of ['InReview', 'Approved']) for (let i = 0; i < 4; i++) { await page.locator(`button[name=estado][value=${state}]`).first().click(); await page.waitForLoadState('networkidle'); await page.waitForTimeout(250); }
+  await page.goto(`${base}${two}/entregables`); await page.waitForLoadState('networkidle');
+  await check('25-listo-para-publicar');
+  await page.click('button:text-is("Publicar")'); await page.waitForSelector('text=publicada para Cliente inventado');
+  const account = async (name, mail, role, client) => {
+    await page.goto(base + '/administracion'); await page.click('[data-open="nuevo-usuario"]');
+    await page.fill('#nu-nombre', name); await page.fill('#nu-correo', mail); await page.selectOption('#nu-rol', role);
+    if (client) await page.selectOption('#nu-cliente', { label: client });
+    await page.click('dialog[open] .btn:has-text("Crear cuenta")'); await page.waitForSelector('#clave-temporal');
+    const temporary = (await page.locator('#clave-temporal').textContent()).trim();
+    const other = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    other.on('pageerror', (e) => problems.push(`${other.url()} excepción: ${e.message}`));
+    await other.goto(base + '/ingresar'); await other.fill('#correo', mail); await other.fill('#clave', temporary); await other.click('text=Continuar'); await other.waitForURL(/nueva-clave/);
+    await other.fill('#clave', password + 'x'); await other.fill('#repetir', password + 'x'); await other.click('text=Continuar'); await other.waitForURL(/activar/);
+    await other.fill('#codigo', totp((await other.locator('#clave-manual').textContent()).trim())); await other.click('text=Activar e ingresar'); await other.waitForURL(/portal|estudios/);
+    return other;
+  };
+  await page.goto(base + '/administracion'); await page.click('[data-open="nuevo-cliente"]'); await page.fill('#nc-nombre', 'Otro cliente'); await page.click('dialog[open] .btn:not(.sec)'); await page.waitForLoadState('networkidle');
+  const mine = await account('Cliente Propio', 'propio@prueba.invalid', 'Cliente', 'Cliente inventado');
+  await mine.waitForLoadState('networkidle');
+  assert.ok((await mine.innerText('main')).includes('Experiencia de atención'), 'el cliente ve su publicación');
+  const dashboard = await mine.locator('a[href$="/dashboard"]').first().getAttribute('href');
+  assert.equal((await mine.goto(base + dashboard)).status(), 200); await mine.waitForLoadState('networkidle');
+  if (shots) await mine.screenshot({ path: `${shots}/26-portal.png`, fullPage: true });
+  assert.equal((await mine.goto(`${base}/estudios/${study}/cex`)).status() < 300 && mine.url().endsWith('/cex'), false, 'el cliente no entra a las pantallas internas');
+  await mine.goto(base + '/portal');
+  const [file] = await Promise.all([mine.waitForEvent('download'), mine.locator('form[action*="/descargas/"] button').first().click()]);
+  assert.ok(fs.statSync(await file.path()).size > 1000);
+  const stranger = await account('Cliente Ajeno', 'ajeno@prueba.invalid', 'Cliente', 'Otro cliente');
+  assert.ok(!(await stranger.innerText('body')).includes('Experiencia de atención'), 'otro cliente no ve la publicación');
+  assert.equal((await stranger.goto(base + dashboard)).status(), 404, 'otro cliente recibe 404');
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [url, name] of [[`${two}/mapeo?variable=P1`, '21-movil-mapeo'], [`/estudios/${study}/cex`, '22-movil-dashboard'], [`/estudios/${study}/nueva-ola`, '23-movil-nueva-ola'], [`${two}/ponderacion`, '24-movil-peso']]) await visit(url, name);
   await browser.close();

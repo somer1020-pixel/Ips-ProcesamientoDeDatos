@@ -23,7 +23,7 @@
 </div>
 }
 <div class="cols">
-<div class="c1"><section class="card pila3"><h2>Configuración</h2>
+<div class="pila3 c1"><section class="card pila3"><h2>Configuración</h2>
 <div class="seg" role="group" aria-label="Método" style="align-self: flex-start">@{ if (Shell.Real) { Method("none", "Sin ponderar"); } if (!Shell.Real || Model.Options.HasWeight) { Method("existing", "Existente"); } Method("cells", "Celdas"); Method("rim", "Rim"); }</div>
 <div class="fila"><div class="campo f1"><label for="minimo">Peso mínimo</label><input id="minimo" name="minimo" class="inp" inputmode="decimal" value="@Format.Number(c.Rules.WeightMin, 2)"></div><div class="campo f1"><label for="maximo">Peso máximo</label><input id="maximo" name="maximo" class="inp" inputmode="decimal" value="@Format.Number(c.Rules.WeightMax, 2)"></div></div>
 <div class="fila"><div class="campo f1"><label for="iteraciones">Iteraciones máximas</label><input id="iteraciones" name="iteraciones" class="inp" inputmode="numeric" value="@c.Rules.MaxIterations"></div><div class="campo f1"><label for="convergencia">Convergencia</label><input id="convergencia" name="convergencia" class="inp" inputmode="decimal" value="@Small(c.Rules.Tolerance)"></div></div>

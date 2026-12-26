@@ -42,6 +42,8 @@ public sealed class StudyState
     public bool HasWeight { get; set; }
     public bool HasText { get; set; } = true;
     public bool Real { get; set; }
+    /// <summary>Mientras nadie edite el plan de tablas, se propone de nuevo con cada cambio del mapeo.</summary>
+    public bool PlanEdited { get; set; }
     public int DataVersion { get; set; } = 1;
     public bool HasDuplicates { get; set; }
     public bool DuplicatesResolved { get; set; }

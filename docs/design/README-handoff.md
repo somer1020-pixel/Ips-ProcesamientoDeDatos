@@ -4,7 +4,7 @@ Documento de traspaso del diseño a Claude Code Web. Describe qué hace cada pan
 
 | | |
 |---|---|
-| Versión del handoff | 1.1.0 |
+| Versión del handoff | 2.0.0 |
 | Fecha | 26-12-2026 |
 | Diseño | Lienzo «Plataforma CEX y BHT»: https://claude.ai/artifact/Nmq2kbXvnTwf1uebTQdPWk |
 | Estado | Fase 0. Diseño propuesto, pendiente de aprobación |
@@ -426,6 +426,21 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 | 1.0.0 | 25-12-2026 | Todas | Primera versión: 15 pantallas, 2 láminas y 3 componentes | Punto de partida |
 | 1.0.1 | 25-12-2026 | Todas las pantallas y componentes; no las láminas | Aspecto alineado con Ips-GestionRequerimientoDP. «Cargar ola» pasa de Estudios a la barra superior y el menú suma contadores | `site.css`, `_Menu.cshtml`, `_Barra.cshtml`, vista de ingreso y consulta de pendientes |
 | 1.1.0 | 26-12-2026 | Todas las pantallas; láminas | Primera implementación con datos sintéticos. La aplicación se llama ProcesamientoDeDatos. Desviaciones: ver la lista siguiente | `src/`, `engine/`, `tests/` |
+| 2.0.0 | 26-12-2026 | Ingreso, Estudios, Carga, Mapeo, Cambios, Ponderación, Tablas, Drivers, Dashboard CEX, Entregables, Administración y portal | Casos reales de CEX desde SPSS, con SQL Server y cuentas individuales. Pantallas nuevas: primera cuenta, contraseña nueva, segundo factor, nueva ola y contraseña temporal. La demostración no cambia | `Platform.Infrastructure/Data`, `Accounts.cs`, `StudyWorkflow.cs`, `EngineHost.cs`, `engine/readers/spss` |
+
+#### Desviaciones de la versión 2.0.0
+
+Con casos reales:
+
+- Cada decisión de mapeo se comprueba en el motor con todos los casos. Escala, dirección, cortes y códigos especiales sí se aplican. Filtro y base por variable no se ofrecen.
+- Una variable sin concepto es «propia»: sirve en tablas y en la base cliente. «Excluida» la saca de todo.
+- La sección 4 se guarda en parte como JSON: mapeo, cambios, pesos, codificación y plan de tablas van en `Study.StateJson`, con control de versión de fila. Olas, archivos, entregables, publicaciones, enlaces, reglas y auditoría tienen tabla propia.
+- No hay filtro global por `ClientId` en EF Core: el acceso se resuelve en `PlatformStore`, y ningún controlador usa la base directamente.
+- La cola de trabajos sigue en memoria. Hangfire queda pendiente.
+- Solo se crean estudios CEX desde SPSS.
+- «Equivalente» y «Recodificar» no se ofrecen cuando cambia una escala: falta una fórmula de conversión.
+- Un corte escrito a mano obliga a confirmar la regla de otras escalas antes de publicar.
+- No hay códigos sugeridos para preguntas abiertas. Los teléfonos, correos y documentos escritos en un comentario se reemplazan por «[dato personal]».
 
 #### Desviaciones de la versión 1.1.0
 

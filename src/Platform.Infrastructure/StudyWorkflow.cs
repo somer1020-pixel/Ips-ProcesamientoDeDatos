@@ -79,15 +79,16 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         return study with { DatasetKey = version.Key, Waves = [.. version.Waves.Select(w => new WaveInfo(w.Wave, w.Cases, w.Effective))] };
     }
 
-    /// <summary>El plan conserva solo lo que sigue existiendo. La primera vez propone los indicadores y los cortes asociados.</summary>
+    /// <summary>El plan conserva solo lo que sigue existiendo. Hasta que alguien lo edite, propone los indicadores y los cortes asociados.</summary>
     private async Task FitPlan(string key, StudyState s, CancellationToken ct)
     {
         var catalog = await engine.Questions(key, ct);
-        var questions = s.Plan.Questions.Where(q => catalog.Questions.Any(x => x.Id == q)).ToList();
-        var banners = s.Plan.Banners.Where(b => catalog.Banners.Any(x => x.Id == b)).ToList();
+        var plan = s.PlanEdited ? s.Plan : new TablePlan([], []);
+        var questions = plan.Questions.Where(q => catalog.Questions.Any(x => x.Id == q)).ToList();
+        var banners = plan.Banners.Where(b => catalog.Banners.Any(x => x.Id == b)).ToList();
         if (questions.Count == 0) questions = [.. catalog.Questions.Where(q => q.Kind != "cat").Take(3).Select(q => q.Id)];
         if (questions.Count == 0) questions = [.. catalog.Questions.Take(1).Select(q => q.Id)];
-        if (banners.Count == 0 && s.Plan.Questions.Count == 0) banners = [.. catalog.Banners.Where(b => !b.Id.StartsWith("v:")).Take(3).Select(b => b.Id)];
+        if (banners.Count == 0 && plan.Questions.Count == 0) banners = [.. catalog.Banners.Where(b => !b.Id.StartsWith("v:")).Take(3).Select(b => b.Id)];
         if (questions.SequenceEqual(s.Plan.Questions) && banners.SequenceEqual(s.Plan.Banners)) return;
         s.Plan = s.Plan with { Questions = questions, Banners = banners, Zone = catalog.Filter("zone").Contains(s.Plan.Zone) ? s.Plan.Zone : "" };
         s.PlanVersion++;
@@ -149,7 +150,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != wave)];
         s.Weights.Remove(wave);
         s.Coding.Remove(wave);
-        if (s.Files.Count == 0) (s.Mapping, s.Problems, s.ChangeKeys, s.ChangesApplied, s.Plan) = ([], [], [], true, new([], []));
+        if (s.Files.Count == 0) (s.Mapping, s.Problems, s.ChangeKeys, s.ChangesApplied, s.Plan, s.PlanEdited) = ([], [], [], true, new([], []), false);
     }, ct);
 
     /// <summary>Convierte las resoluciones en transformaciones de la ola nueva.</summary>

@@ -61,7 +61,7 @@ public sealed class AnalysisController(PlatformStore store, EngineClient engine,
                 Zone = catalog.Filter("zone").Contains(zona ?? "") ? zona! : "", Percent = porcentaje is "row" or "total" ? porcentaje : "column", Weighted = ponderado, Show95 = s95, Show90 = s90, Correct = corregir,
                 Reference = store.CalculableWaves(Study).Contains(reference) ? reference : "",
             };
-            if (JsonSerializer.Serialize(next) != JsonSerializer.Serialize(p)) { s.Plan = next; s.PlanVersion++; }
+            if (JsonSerializer.Serialize(next) != JsonSerializer.Serialize(p)) { s.Plan = next; s.PlanVersion++; s.PlanEdited = true; }
         }
         return Back($"/estudios/{Study.Id}/tablas/{plan}?ola={ola}");
     }

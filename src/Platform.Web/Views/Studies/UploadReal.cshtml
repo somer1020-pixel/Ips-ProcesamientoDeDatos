@@ -28,7 +28,7 @@
 @if (pending > 0) { <div class="aviso info">Quedan @pending asociaciones por revisar en Mapeo. El informe se actualiza con cada decisión.</div> }
 @if (r.Duplicates.Count > 0)
 {
-<div class="aviso danger"><strong>Hay @r.Duplicates.Count ID repetidos. La ola no se puede calcular hasta resolverlos.</strong><span>Puede conservar el primer registro de cada uno: los otros quedan fuera del cálculo y permanecen en el archivo original. Si son encuestas distintas con el mismo ID, corrija el archivo y reemplace la ola.</span>
+<div class="aviso danger"><strong>Hay @r.Duplicates.Count ID @(r.Duplicates.Count == 1 ? "repetido" : "repetidos"). La ola no se puede calcular todavía.</strong><span>Puede conservar el primer registro de cada uno: los otros quedan fuera del cálculo y permanecen en el archivo original. Si son encuestas distintas con el mismo ID, corrija el archivo y reemplace la ola.</span>
 <form method="post" action="@root/carga/duplicados" asp-antiforgery="true" hx-boost="true" data-confirm="Se conservará el primer registro de @r.Duplicates.Count ID. ¿Continuar?"><button class="btn sec mini">Conservar el primero</button></form></div>
 }
 <div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 26%">Control</th><th scope="col" style="width: 48%">Resultado</th><th scope="col" style="width: 26%">Efecto</th></tr></thead><tbody>

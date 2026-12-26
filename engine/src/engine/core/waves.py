@@ -22,8 +22,8 @@ def resolve_period(available: list[str], wave: str, period: Period) -> list[str]
     return [w for w in available if end - span < month_index(w) <= end]
 
 
-def compare_questionnaires(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, Any]]:
-    """Diferencias entre dos cuestionarios. La sugerencia nunca se aplica sola."""
+def compare_questionnaires(old: dict[str, Any], new: dict[str, Any], scored: set[str] | None = None) -> list[dict[str, Any]]:
+    """Diferencias entre dos cuestionarios. La sugerencia nunca se aplica sola. `scored` limita qué preguntas son notas con escala."""
     out: list[dict[str, Any]] = []
 
     def add(names: list[str], kind: str, title: str, before: str, now: str, suggestion: str, note: str) -> None:
@@ -44,13 +44,14 @@ def compare_questionnaires(old: dict[str, Any], new: dict[str, Any]) -> list[dic
         if k not in new_q:
             continue
         o, n = old_q[k], new_q[k]
-        if o.get("scale") != n.get("scale"):
+        if o.get("scale") != n.get("scale") and (scored is None or k in scored):
             add([k], "scale_changed", "Escala modificada", f"{k} {o['text']}, escala {o['scale']}",
                 f"{k} {n['text']}, escala {n['scale']}", "New", "nueva. El cambio de escala marca un quiebre de serie.")
         elif o.get("options") != n.get("options"):
             fmt = lambda q: ", ".join(f"{c} = {t}" for c, t in q["options"].items())  # noqa: E731
-            add([k], "codes_changed", "Códigos cambiados", f"{k}: {fmt(o)}", f"{k}: {fmt(n)}", "Recode",
-                "recodificar. Las mismas opciones llevan otro código.")
+            grows = o.get("options", {}).items() <= n.get("options", {}).items()
+            add([k], "codes_changed", "Opciones agregadas" if grows else "Códigos cambiados", f"{k}: {fmt(o)}", f"{k}: {fmt(n)}", "Equivalent" if grows else "Recode",
+                "equivalente. Las opciones anteriores no cambian." if grows else "recodificar. Las mismas opciones llevan otro código.")
         elif o["text"] != n["text"]:
             add([k], "text_changed", "Texto modificado", o["text"], n["text"], "", "revisar. El texto puede cambiar el resultado.")
     for code, name in new["brands"].items():

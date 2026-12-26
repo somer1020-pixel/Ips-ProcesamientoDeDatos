@@ -351,9 +351,9 @@ def validation(report: dict[str, Any], wave: str, previous: int | None, miles: C
         if not r["repeated"]:
             add("ID duplicados", "0 registros")
         elif r["resolved"]:
-            add("ID duplicados", f"{len(r['repeated'])} resueltos: se conserva el primer registro")
+            add("ID duplicados", f"{len(r['repeated'])} {'resuelto' if len(r['repeated']) == 1 else 'resueltos'}: se conserva el primer registro")
         else:
-            add("ID duplicados", f"{len(r['repeated'])} ID repetidos: {listing(r['repeated'])}", "blocking")
+            add("ID duplicados", f"{len(r['repeated'])} ID {'repetido' if len(r['repeated']) == 1 else 'repetidos'}: {listing(r['repeated'])}", "blocking")
     if r["weight"]:
         add("Peso del archivo", f"{r['weight']}: {miles(r['bad_weight'])} casos sin peso, en cero o negativo. Corrija el archivo o rechace esa asociación" if r["bad_weight"] else f"{r['weight']}: todos los pesos son positivos",
             "blocking" if r["bad_weight"] else "ok")
@@ -438,6 +438,7 @@ def changes(key: str) -> list[dict[str, Any]]:
     if len(items) < 2:
         return []
     mapped = {v.name for v in definition.variables if v.concept and not v.concept.startswith("core.")}
+    scored = {v.name for v in definition.variables if v.concept in ("cex.satisfaction_overall", "cex.nps", "cex.ces", "cex.attribute")}
     applied = {(c.wave, c.kind, tuple(c.names)) for c in definition.changes}
 
     def questions(item: WaveFile) -> dict[str, Any]:
@@ -446,5 +447,5 @@ def changes(key: str) -> list[dict[str, Any]]:
         return {n: {"text": v["label"], "options": dict(v["options"]) if v.get("labeled") else {}, **({"scale": f"{v['low']} a {v['high']}"} if v["low"] is not None else {})}
                 for n, v in s.meta.items() if not v["personal"]}
 
-    found = compare_questionnaires({"questions": questions(items[-2]), "brands": {}}, {"questions": questions(items[-1]), "brands": {}})
+    found = compare_questionnaires({"questions": questions(items[-2]), "brands": {}}, {"questions": questions(items[-1]), "brands": {}}, scored)
     return [c for c in found if mapped & set(c["names"]) and c["kind"] != "question_added" and (items[-1].wave, c["kind"], tuple(c["names"])) not in applied]
