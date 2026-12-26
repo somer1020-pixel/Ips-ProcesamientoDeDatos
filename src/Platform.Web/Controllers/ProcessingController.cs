@@ -1,0 +1,363 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Platform.Domain;
+using Platform.Infrastructure;
+using Platform.Web.Support;
+
+namespace Platform.Web.Controllers;
+
+/// <summary>Carga, mapeo, cambios, ponderación y preguntas abiertas.</summary>
+[Authorize(Roles = Roles.CanProcess), Route("/estudios/{id}/olas/{ola}")]
+public sealed class ProcessingController(PlatformStore store, EngineClient engine) : PageController
+{
+    private const long MaxUpload = 200_000_000;
+    private StudyState State => store.State(Study);
+    private string Url_(string page) => $"/estudios/{Study.Id}/olas/{Format.Wave(Wave)}/{page}";
+    private bool IsLast => Wave == Study.LastWave;
+
+    // --- 02 Carga ---
+    [HttpGet("carga")]
+    public async Task<IActionResult> Upload(string? formato, CancellationToken ct)
+    {
+        var s = State;
+        var report = await engine.Validation(Study.DatasetKey!, Wave, s.DuplicatesResolved, ct);
+        return View("~/Views/Studies/Upload.cshtml", new UploadPage(report, s.Upload, s.DataVersion, formato ?? (Study.Source == "SPSS" ? "spss" : "mdd")));
+    }
+
+    [HttpPost("carga"), RequestSizeLimit(MaxUpload), RequestFormLimits(MultipartBodyLengthLimit = MaxUpload)]
+    public async Task<IActionResult> Upload(List<IFormFile> archivos, CancellationToken ct)
+    {
+        string[] names = [.. archivos.Select(f => Path.GetExtension(f.FileName).ToLowerInvariant()).Order()];
+        var spss = names is [".sav"] or [".zsav"];
+        if (!spss && names is not [".ddf", ".mdd"])
+        {
+            Fail("Suba un archivo .sav o .zsav, o el par MDD y DDF juntos.");
+            return Back(Url_("carga"));
+        }
+        if (!spss && !Path.GetFileNameWithoutExtension(archivos[0].FileName).Equals(Path.GetFileNameWithoutExtension(archivos[1].FileName), StringComparison.OrdinalIgnoreCase))
+        {
+            Fail("El MDD y el DDF tienen nombres distintos. Suba el par del mismo estudio.");
+            return Back(Url_("carga"));
+        }
+        if (archivos.Any(f => f.Length == 0) || (spss && !await IsSpss(archivos[0], ct)))
+        {
+            Fail("El archivo está vacío o no se puede leer como SPSS.");
+            return Back(Url_("carga"));
+        }
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var file in archivos.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase))
+        {
+            await using var stream = file.OpenReadStream();
+            hash.AppendData(await SHA256.HashDataAsync(stream, ct));
+        }
+        var digest = Convert.ToHexStringLower(hash.GetHashAndReset());
+        lock (State.Sync)
+        {
+            if (!State.Hashes.Add(digest))
+            {
+                Fail("Este archivo ya se cargó en el estudio: su huella es idéntica.");
+                return Back(Url_("carga"));
+            }
+            State.Upload = new UploadInfo(string.Join(" + ", archivos.Select(f => Path.GetFileName(f.FileName))), archivos.Sum(f => f.Length), digest, DateTimeOffset.Now, Shell.User.Name,
+                "Recibido y comprobado. En esta versión no se guarda ni se leen sus casos: el informe usa la ola sintética.");
+        }
+        store.Log(Shell.User.Name, $"Comprobó el archivo {State.Upload.FileName}");
+        Notify("Archivo recibido. Se calculó su huella; la lectura de casos se habilita en la fase 1.");
+        return Back(Url_("carga"));
+    }
+
+    private static async Task<bool> IsSpss(IFormFile file, CancellationToken ct)
+    {
+        var head = new byte[4];
+        await using var stream = file.OpenReadStream();
+        return await stream.ReadAtLeastAsync(head, 4, false, ct) == 4 && System.Text.Encoding.ASCII.GetString(head) is "$FL2" or "$FL3";
+    }
+
+    [HttpPost("carga/duplicados")]
+    public IActionResult ResolveDuplicates()
+    {
+        var s = State;
+        if (IsLast && s is { HasDuplicates: true, DuplicatesResolved: false })
+        {
+            s.DuplicatesResolved = true;
+            s.DataVersion++;
+            store.Log(Shell.User.Name, $"Resolvió ID duplicados, ola {Format.Wave(Wave)}: conserva el primer registro");
+            Notify($"Duplicados resueltos. Datos v{s.DataVersion}.");
+        }
+        return Back(Url_("carga"));
+    }
+
+    [HttpGet("carga/informe")]
+    public async Task<IActionResult> Report(CancellationToken ct)
+    {
+        var r = await engine.Validation(Study.DatasetKey!, Wave, State.DuplicatesResolved, ct);
+        static string Cell(string s) => $"\"{s.Replace("\"", "\"\"")}\"";
+        var text = "Control;Resultado;Efecto\r\n" + string.Concat(r.Checks.Select(c => $"{Cell(c.Name)};{Cell(c.Result)};{(c.Severity == "blocking" ? "Bloquea" : c.Severity == "warning" ? "Advertencia" : "Correcto")}\r\n"));
+        return File([.. System.Text.Encoding.UTF8.Preamble, .. System.Text.Encoding.UTF8.GetBytes(text)], "text/csv; charset=utf-8", $"validacion_{Format.Wave(Wave)}.csv");
+    }
+
+    // --- 03 Mapeo ---
+    [HttpGet("mapeo")]
+    public IActionResult Mapping(string? buscar, MappingStatus? estado, string? variable)
+    {
+        var s = State;
+        var text = (buscar ?? "").Trim();
+        var rows = s.Mapping.Where(m => estado is null || m.Status == estado).Where(m => text.Length == 0 || $"{m.Name} {m.Label} {m.Concept}".Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var selected = rows.FirstOrDefault(m => m.Name == variable) ?? rows.FirstOrDefault(m => m.Status == MappingStatus.Suggested) ?? rows.FirstOrDefault();
+        return View("~/Views/Studies/Mapping.cshtml", new MappingPage(s, rows, selected, text, estado));
+    }
+
+    [HttpPost("mapeo/{variable}")]
+    public IActionResult Decide(string variable, string decision, string? concepto, string? escala, string? direccion, string? filtro, string? @base, string? estado, string? buscar)
+    {
+        var s = State;
+        lock (s.Sync)
+        {
+            var i = s.Mapping.FindIndex(m => m.Name == variable);
+            if (i < 0) throw new ResourceNotFoundException();
+            var approve = decision == "aprobar";
+            var concept = string.IsNullOrEmpty(concepto) ? null : concepto;
+            if (concept is not null && !s.Concepts.ContainsKey(concept)) throw new ResourceNotFoundException();
+            var item = s.Mapping[i];
+            s.Mapping[i] = item with
+            {
+                Concept = approve ? concept : item.Concept, Scale = escala ?? item.Scale, Direction = direccion ?? item.Direction,
+                Filter = (filtro ?? "")[..Math.Min(200, filtro?.Length ?? 0)], Base = @base ?? item.Base,
+                Status = !approve ? MappingStatus.Rejected : concept is null ? MappingStatus.Unmapped : MappingStatus.Approved,
+            };
+            s.MappingVersion++;
+            store.Log(Shell.User.Name, $"{(approve ? "Aprobó" : "Rechazó")} la asociación de {variable}");
+            Notify($"{variable}: {(approve ? "asociación aprobada" : "asociación rechazada")}. Mapeo v{s.MappingVersion}.");
+        }
+        return RedirectToAction(nameof(Mapping), new { id = Study.Id, ola = Format.Wave(Wave), estado, buscar });
+    }
+
+    [HttpPost("mapeo/aprobar-sugeridas")]
+    public IActionResult ApproveSuggested()
+    {
+        var s = State;
+        lock (s.Sync)
+        {
+            var count = s.Mapping.Count(High);
+            if (count == 0) Fail("No hay sugerencias con 90% o más.");
+            else
+            {
+                s.Mapping = [.. s.Mapping.Select(m => High(m) ? m with { Status = MappingStatus.Approved } : m)];
+                s.MappingVersion++;
+                store.Log(Shell.User.Name, $"Aprobó {count} asociaciones con 90% o más");
+                Notify($"{count} asociaciones aprobadas. Mapeo v{s.MappingVersion}.");
+            }
+        }
+        return Back(Url_("mapeo"));
+        static bool High(MappingItem m) => m is { Status: MappingStatus.Suggested, Confidence: >= 90 };
+    }
+
+    // --- 04 Cambios entre olas ---
+    [HttpGet("cambios")]
+    public async Task<IActionResult> Changes(CancellationToken ct)
+    {
+        var changes = await engine.Changes(Study.DatasetKey!, ct);
+        ScaleSeries? series = null;
+        if (changes.Changes.FirstOrDefault(c => c.Kind == "scale_changed") is { } scale)
+            series = await engine.Series(Study.DatasetKey!, State.Resolutions.TryGetValue(scale.Key, out var r) && r.Value == Resolution.Equivalent, ct);
+        return View("~/Views/Studies/Changes.cshtml", new ChangesPage(State, changes, series));
+    }
+
+    [HttpPost("cambios")]
+    public IActionResult Resolve(int cambio, Resolution resolucion)
+    {
+        var s = State;
+        lock (s.Sync)
+        {
+            if (cambio < 0 || cambio >= s.ChangeKeys.Count || !Enum.IsDefined(resolucion)) throw new ResourceNotFoundException();
+            if (s.ChangesApplied) Fail("Los cambios ya se aplicaron.");
+            else
+            {
+                var key = s.ChangeKeys[cambio];
+                if (s.Resolutions.TryGetValue(key, out var old) && old.Value == resolucion) s.Resolutions.Remove(key);
+                else s.Resolutions[key] = (resolucion, Shell.User.Name);
+            }
+        }
+        return Back(Url_("cambios"));
+    }
+
+    [HttpPost("cambios/aplicar")]
+    public IActionResult ApplyChanges()
+    {
+        var s = State;
+        lock (s.Sync)
+        {
+            if (s.ChangesApplied) return Back(Url_("cambios"));
+            if (s.PendingChanges > 0)
+            {
+                Fail($"Faltan {s.PendingChanges} cambios por resolver.");
+                return Back(Url_("cambios"));
+            }
+            s.ChangesApplied = true;
+            s.MappingVersion++;
+        }
+        store.Log(Shell.User.Name, $"Aplicó {s.ChangeKeys.Count} cambios de cuestionario, ola {Format.Wave(Wave)}");
+        Notify("Cambios aplicados. La ola ya se puede calcular.");
+        return Back(Url_("ponderacion"));
+    }
+
+    [HttpGet("cambios/exportar")]
+    public async Task<IActionResult> ExportChanges(CancellationToken ct)
+    {
+        static string Cell(string s) => $"\"{s.Replace("\"", "\"\"")}\"";
+        var c = await engine.Changes(Study.DatasetKey!, ct);
+        var text = "Tipo;Antes;Ahora;Resolución\r\n" + string.Concat(c.Changes.Select(x =>
+            $"{Cell(x.Title)};{Cell(x.Before)};{Cell(x.Now)};{(State.Resolutions.TryGetValue(x.Key, out var r) ? Ui.Text(r.Value) : "Sin resolver")}\r\n"));
+        return File([.. System.Text.Encoding.UTF8.Preamble, .. System.Text.Encoding.UTF8.GetBytes(text)], "text/csv; charset=utf-8", $"cambios_{Format.Wave(Wave)}.csv");
+    }
+
+    // --- 05 Ponderación ---
+    [HttpGet("ponderacion")]
+    public async Task<IActionResult> Weighting(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, CancellationToken ct)
+    {
+        var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia);
+        WeightReport? report = null;
+        if (error is null)
+            try { report = await engine.Weight(Study.DatasetKey!, Wave, choice, ct); }
+            catch (EngineDataException e) { error = e.Message; }
+        var current = State.Weights.GetValueOrDefault(Wave) ?? new WeightChoice { Rules = store.Rules };
+        return View("~/Views/Studies/Weighting.cshtml", new WeightingPage(State, report, choice, choice == current, error));
+    }
+
+    [HttpPost("ponderacion")]
+    public async Task<IActionResult> UseWeight(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, CancellationToken ct)
+    {
+        var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia);
+        if (error is null && !(await engine.Weight(Study.DatasetKey!, Wave, choice, ct)).Diagnostics.Converged) error = "Este peso no converge o supera los límites. No se puede usar.";
+        if (error is not null) Fail(error);
+        else
+        {
+            lock (State.Sync) { State.Weights[Wave] = choice; State.WeightVersion++; }
+            store.Log(Shell.User.Name, $"Eligió el peso {State.WeightName}, ola {Format.Wave(Wave)}");
+            Notify($"Los cálculos de la ola {Format.Wave(Wave)} usan {State.WeightName}.");
+        }
+        return Back(Url_("ponderacion"));
+    }
+
+    private (WeightChoice, string?) ReadChoice(string? method, string? min, string? max, string? iterations, string? tolerance)
+    {
+        var current = State.Weights.GetValueOrDefault(Wave) ?? new WeightChoice { Rules = store.Rules };
+        if (method is null) return (current, null);
+        var (a, b, n, t) = (Format.Parse(min), Format.Parse(max), Format.Parse(iterations), Format.Parse(tolerance));
+        if (method is not ("rim" or "cells" or "existing") || a is not > 0 || b is not > 0 || a >= b || n is not (>= 1 and <= 5000) || t is not > 0)
+            return (current, "Revise la configuración: los límites deben ser positivos, el mínimo menor que el máximo y las iteraciones entre 1 y 5.000.");
+        return (new WeightChoice { Method = method, Rules = store.Rules with { WeightMin = a.Value, WeightMax = b.Value, MaxIterations = (int)n.Value, Tolerance = t.Value } }, null);
+    }
+
+    // --- 06 Preguntas abiertas ---
+    private static string Mode(string? value) => value is "identical" or "none" ? value : "similar";
+
+    [HttpGet("abiertas/{pregunta}")]
+    public async Task<IActionResult> OpenText(string pregunta, string? buscar, string? agrupar, CodingStatus? estado, CancellationToken ct)
+    {
+        if (pregunta != "P14" || Study.Module != StudyModule.CEX) throw new ResourceNotFoundException();
+        var (data, rows) = await Coding(Mode(agrupar), ct);
+        var text = (buscar ?? "").Trim();
+        var shown = rows.Where(r => estado is null || r.Status == estado).Where(r => text.Length == 0 || r.Group.Texts.Any(t => t.Contains(text, StringComparison.CurrentCultureIgnoreCase))).ToList();
+        return View("~/Views/Studies/OpenText.cshtml", new OpenTextPage(State, data, rows, shown, text, Mode(agrupar), estado));
+    }
+
+    private async Task<(OpenText, List<CodingRow>)> Coding(string mode, CancellationToken ct)
+    {
+        var data = await engine.OpenText(Study.DatasetKey!, Wave, mode, ct);
+        var s = State;
+        lock (s.Sync)
+        {
+            if (s.Codes.Count == 0) s.Codes = [.. data.Codebook.Select(c => new Code(c.Code, c.Label, c.Parent))];
+            var saved = s.Coding.GetValueOrDefault(Wave) ?? [];
+            return (data, [.. data.Groups.Select(g => saved.TryGetValue(g.Id, out var c) ? new CodingRow(g, c.Codes, c.Status)
+                : new CodingRow(g, g.Suggested is { } code ? [code] : [], g.Suggested is null ? CodingStatus.Pending : CodingStatus.Suggested))]);
+        }
+    }
+
+    [HttpPost("abiertas/{pregunta}")]
+    public async Task<IActionResult> SaveCoding(string pregunta, List<string> grupos, string accion, List<int> codigos, string? agrupar, CancellationToken ct)
+    {
+        var (_, rows) = await Coding(Mode(agrupar), ct);
+        var chosen = rows.Where(r => grupos.Contains(r.Group.Id)).ToList();
+        var s = State;
+        var back = Url_($"abiertas/{pregunta}?agrupar={Mode(agrupar)}");
+        if (chosen.Count == 0) { Fail("Seleccione al menos un grupo de respuestas."); return Back(back); }
+        lock (s.Sync)
+        {
+            if (codigos.Any(c => s.Codes.All(x => x.Number != c))) throw new ResourceNotFoundException();
+            var map = s.Coding.TryGetValue(Wave, out var existing) ? existing : s.Coding[Wave] = [];
+            foreach (var r in chosen)
+            {
+                IReadOnlyList<int> codes = accion == "asignar" ? codigos : r.Codes;
+                if (codes.Count == 0) { Fail("Elija al menos un código para los grupos sin sugerencia."); return Back(back); }
+            }
+            foreach (var r in chosen) map[r.Group.Id] = new GroupCoding(accion == "asignar" ? [.. codigos.Distinct()] : r.Codes, accion == "revisar" ? CodingStatus.Reviewed : CodingStatus.Coded);
+            s.CodingVersion++;
+        }
+        store.Log(Shell.User.Name, $"{(accion == "revisar" ? "Marcó como revisados" : "Codificó")} {chosen.Count} grupos de {pregunta}");
+        Notify($"{chosen.Count} grupos, {Format.Integer(chosen.Sum(r => r.Group.Cases))} respuestas: {(accion == "revisar" ? "revisadas" : "codificadas")}.");
+        return Back(back);
+    }
+
+    [HttpPost("abiertas/{pregunta}/codigos")]
+    public IActionResult AddCode(string pregunta, int? numero, string? nombre, int? grupo)
+    {
+        var s = State;
+        nombre = nombre?.Trim();
+        lock (s.Sync)
+        {
+            if (numero is not (> 0 and < 1000) || string.IsNullOrEmpty(nombre) || nombre.Length > 80 || s.Codes.Any(c => c.Number == numero) || (grupo is not null && s.Codes.All(c => c.Number != grupo || c.Parent != null)))
+                Fail("Escriba un número libre entre 1 y 999 y un nombre de hasta 80 caracteres.");
+            else
+            {
+                s.Codes = [.. s.Codes.Append(new Code(numero.Value, nombre, grupo)).OrderBy(c => c.Number)];
+                s.CodebookVersion++;
+                store.Log(Shell.User.Name, $"Agregó el código {numero} {nombre}");
+                Notify($"Código {numero} agregado. Libro v{s.CodebookVersion}.");
+            }
+        }
+        return Back(Url_($"abiertas/{pregunta}"));
+    }
+
+    [HttpGet("abiertas/{pregunta}/excel")]
+    public async Task<IActionResult> ExportCoding(string pregunta, string? agrupar, CancellationToken ct)
+    {
+        var (_, rows) = await Coding(Mode(agrupar), ct);
+        var file = await engine.ExportCoding(State.CodebookVersion, rows.Select(r => (object)new { r.Group.Id, r.Group.Texts, r.Group.Cases, r.Codes }), ct);
+        store.Log(Shell.User.Name, $"Exportó la codificación de {pregunta}");
+        return File(file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"codificacion_{pregunta}_{Format.Wave(Wave)}.xlsx");
+    }
+
+    [HttpPost("abiertas/{pregunta}/importar"), RequestSizeLimit(10_000_000)]
+    public async Task<IActionResult> ImportCoding(string pregunta, IFormFile? archivo, string? agrupar, CancellationToken ct)
+    {
+        var back = Url_($"abiertas/{pregunta}?agrupar={Mode(agrupar)}");
+        if (archivo is null || archivo.Length == 0) { Fail("Elija un archivo de Excel."); return Back(back); }
+        var (_, rows) = await Coding(Mode(agrupar), ct);
+        using var memory = new MemoryStream();
+        await archivo.CopyToAsync(memory, ct);
+        CodingImport result;
+        try { result = await engine.ImportCoding(memory.ToArray(), rows.Select(r => r.Group.Id), State.Codes.Select(c => c.Number), State.CodebookVersion, ct); }
+        catch (EngineDataException e) { Fail(e.Message); return Back(back); }
+        if (result.Errors.Count > 0) { Fail("No se guardó nada. " + string.Join(" ", result.Errors.Take(5))); return Back(back); }
+        lock (State.Sync)
+        {
+            var map = State.Coding.TryGetValue(Wave, out var existing) ? existing : State.Coding[Wave] = [];
+            foreach (var (key, codes) in result.Assigned)
+                if (!map.TryGetValue(key, out var old) || !old.Codes.SequenceEqual(codes)) map[key] = new GroupCoding(codes, CodingStatus.Coded);
+            State.CodingVersion++;
+        }
+        store.Log(Shell.User.Name, $"Importó la codificación de {pregunta}: {result.Assigned.Count} grupos");
+        Notify($"Se importaron {result.Assigned.Count} grupos.");
+        return Back(back);
+    }
+}
+
+public sealed record UploadPage(ValidationReport Report, UploadInfo? Upload, int DataVersion, string Format);
+public sealed record MappingPage(StudyState State, List<MappingItem> Rows, MappingItem? Selected, string Search, MappingStatus? Status);
+public sealed record ChangesPage(StudyState State, WaveChanges Data, ScaleSeries? Series);
+public sealed record WeightingPage(StudyState State, WeightReport? Report, WeightChoice Choice, bool InUse, string? Error);
+public sealed record CodingRow(TextGroup Group, IReadOnlyList<int> Codes, CodingStatus Status);
+public sealed record OpenTextPage(StudyState State, OpenText Data, List<CodingRow> All, List<CodingRow> Rows, string Search, string Mode, CodingStatus? Status);

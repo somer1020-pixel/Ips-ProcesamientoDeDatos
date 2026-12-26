@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Menú lateral interno</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<nav class="menu" aria-label="Principal">
+  <a href="Main.dc.html" data-activo="{{a.estudios}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"></path></svg><span>Estudios</span></a>
+  <p>Procesamiento</p>
+  <a href="Carga.dc.html" data-activo="{{a.carga}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"></path></svg><span>Carga y validación</span></a>
+  <a href="Mapeo.dc.html" data-activo="{{a.mapeo}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg><span>Mapeo de variables</span><span class="cnt" title="12 por aprobar">12</span></a>
+  <a href="CambiosOla.dc.html" data-activo="{{a.cambios}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"></path></svg><span>Cambios entre olas</span><span class="cnt" title="7 sin resolver">7</span></a>
+  <a href="Ponderacion.dc.html" data-activo="{{a.ponderacion}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path></svg><span>Ponderación</span></a>
+  <a href="Codificacion.dc.html" data-activo="{{a.codificacion}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg><span>Preguntas abiertas</span></a>
+  <p>Análisis</p>
+  <a href="Tablas.dc.html" data-activo="{{a.tablas}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v18H3zM3 9h18M9 9v12M15 9v12"></path></svg><span>Tablas de banner</span></a>
+  <a href="Drivers.dc.html" data-activo="{{a.drivers}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 16l4-5 3 3 5-7"></path></svg><span>Drivers y multivariado</span></a>
+  <a href="DashboardCEX.dc.html" data-activo="{{a.cex}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg><span>Dashboard CEX</span></a>
+  <a href="DashboardBHT.dc.html" data-activo="{{a.bht}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V11M12 21V4M19 21v-7"></path></svg><span>Dashboard BHT</span></a>
+  <p>Entrega</p>
+  <a href="Entregables.dc.html" data-activo="{{a.entregables}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg><span>Entregables</span><span class="cnt" title="5 por revisar">5</span></a>
+  <a href="Administracion.dc.html" data-activo="{{a.admin}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"></path></svg><span>Administración</span></a>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"activo":{"editor":"enum","default":"estudios","options":["estudios","carga","mapeo","cambios","ponderacion","codificacion","tablas","drivers","cex","bht","entregables","admin"]},"$preview":{"width":232,"height":690}}'>
+class Component extends DCLogic {
+renderVals() {
+const k = this.props.activo ?? 'estudios';
+const a = {};
+['estudios','carga','mapeo','cambios','ponderacion','codificacion','tablas','drivers','cex','bht','entregables','admin'].forEach((x) => { a[x] = x === k ? 'si' : 'no'; });
+return { a };
+}
+}
+</script>
+</body>
+</html>

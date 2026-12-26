@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Cambios entre olas</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Retail Demo · Tracking de marca · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="cambios" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Cambios entre olas</h1><p class="sub">2026-11 comparada con 2026-10, mapeo v31. El cálculo sigue detenido hasta resolver los 7 cambios.</p></div><div class="fila"><button type="button" class="btn sec">Exportar comparación</button><button type="button" class="btn" disabled="{{bloqueado}}">Aplicar y continuar</button></div></div><div class="entre card" style="padding: 12px 16px"><strong style="font-weight: 600">{{resueltos}} de 7 cambios resueltos</strong><span class="muted">«Equivalente» une la serie. «Nueva» inicia una serie propia. «Discontinuada» la cierra sin convertirla en 0%.</span></div><div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 15%">Tipo</th><th scope="col" style="width: 23%">Ola 2026-10</th><th scope="col" style="width: 25%">Ola 2026-11</th><th scope="col" style="width: 37%">Resolución</th></tr></thead><tbody>
+<sc-for list="{{filas}}" as="f" hint-placeholder-count="7"><tr><th scope="row">{{f.tipo}}</th><td>{{f.antes}}</td><td>{{f.ahora}}</td><td><div class="pila" style="gap: 4px"><div class="fila" role="group" aria-label="Resolución">
+<sc-for list="{{f.ops}}" as="o" hint-placeholder-count="4"><button type="button" class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.t}}</button></sc-for></div><span class="cap">{{f.nota}}</span></div></td></tr></sc-for>
+</tbody></table></div><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px"><section class="card pila3"><h2>Efecto en la serie</h2>
+<svg viewBox="0 0 560 230" width="100%" role="img" aria-label="Serie con quiebre entre octubre y noviembre" style="display: block; font-family: 'IBM Plex Sans', system-ui, sans-serif"><line x1="44" x2="410" y1="200.0" y2="200.0" stroke="var(--border)"></line><text x="36" y="204.0" text-anchor="end" font-size="12" fill="var(--ink-muted)">50%</text><line x1="44" x2="410" y1="138.7" y2="138.7" stroke="var(--border)"></line><text x="36" y="142.7" text-anchor="end" font-size="12" fill="var(--ink-muted)">60%</text><line x1="44" x2="410" y1="77.3" y2="77.3" stroke="var(--border)"></line><text x="36" y="81.3" text-anchor="end" font-size="12" fill="var(--ink-muted)">70%</text><line x1="44" x2="410" y1="16.0" y2="16.0" stroke="var(--border)"></line><text x="36" y="20.0" text-anchor="end" font-size="12" fill="var(--ink-muted)">80%</text><text x="44.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">May</text><text x="105.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">Jun</text><text x="166.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">Jul</text><text x="227.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">Ago</text><text x="288.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">Sep</text><text x="349.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">Oct</text><text x="410.0" y="222" text-anchor="middle" font-size="12" fill="var(--ink-muted)">Nov</text><line x1="379.5" x2="379.5" y1="16" y2="200" stroke="var(--warning)" stroke-dasharray="4 4" stroke-width="1.5"></line><text x="385.5" y="26" font-size="12" fill="var(--warning)">Quiebre: escala 1-5 a 1-7</text><polyline fill="none" stroke="var(--serie-1)" stroke-width="2" stroke-linejoin="round" points="44.0,125.8 105.0,130.1 166.0,120.3 227.0,125.2 288.0,127.6 349.0,122.7"></polyline><polyline fill="none" stroke="var(--serie-1)" stroke-width="2" stroke-linejoin="round" points="410.0,69.4"></polyline><circle cx="44.0" cy="125.8" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · May: 62,1%</title></circle><circle cx="105.0" cy="130.1" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · Jun: 61,4%</title></circle><circle cx="166.0" cy="120.3" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · Jul: 63,0%</title></circle><circle cx="227.0" cy="125.2" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · Ago: 62,2%</title></circle><circle cx="288.0" cy="127.6" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · Sep: 61,8%</title></circle><circle cx="349.0" cy="122.7" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · Oct: 62,6%</title></circle><circle cx="410.0" cy="69.4" r="4" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Nueva escala · Nov: 71,3%</title></circle><text x="422" y="73.4" font-size="13" fill="var(--ink)">Nueva escala <tspan font-weight="600">71,3%</tspan></text></svg>
+<p class="muted">Consideración de Marca Demo. La línea no se une a través del quiebre, y el quiebre aparece en todas las salidas.</p></section>
+<section class="card pila3"><h2>Así se guarda cada estado</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 34%">Conocimiento ayudado</th><th scope="col" class="n" style="width: 22%">Sep</th><th scope="col" class="n" style="width: 22%">Oct</th><th scope="col" class="n" style="width: 22%">Nov</th></tr></thead><tbody><tr><th scope="row">Marca Demo</th><td class="n">88,4%</td><td class="n">87,9%</td><td class="n">88,7%</td></tr>
+<tr><th scope="row">Marca C</th><td class="n">0,0%</td><td class="n">0,2%</td><td class="n">0,1%</td></tr>
+<tr><th scope="row">Marca E</th><td class="muted n">No se preguntó</td><td class="muted n">No se preguntó</td><td class="n">12,3%</td></tr>
+<tr><th scope="row">Marca D</th><td class="n">9,6%</td><td class="n">9,1%</td><td class="muted n">No se preguntó</td></tr>
+</tbody></table></div>
+<p class="muted">Una marca con 0% sí se preguntó. Una marca no preguntada no tiene base ni entra al promedio de categoría.</p></section></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+state = { r: {} };
+renderVals() {
+const datos = [
+['Escala modificada','P8 Consideración, escala 1 a 5','P8 Consideración, escala 1 a 7','Sugerencia: nueva. El cambio de escala marca un quiebre de serie.'],
+['Marca agregada','Sin registro','Marca E, código maestro 1005','Sugerencia: nueva. Antes de 2026-11 figura como «No se preguntó».'],
+['Marca retirada','Marca D, código maestro 1004','Sin registro','Sugerencia: discontinuada. La historia se conserva.'],
+['Variable renombrada','P12_A','P12_1','Sugerencia: equivalente. Texto y opciones idénticos.'],
+['Texto modificado','¿Qué marcas conoce?','¿Qué marcas conoce, aunque sea de nombre?','Sugerencia: revisar. El texto puede cambiar el resultado.'],
+['Códigos cambiados','P15: 1 = Sí, 2 = No','P15: 1 = No, 2 = Sí','Sugerencia: recodificar 1 a 2 y 2 a 1.'],
+['Pregunta eliminada','P21 Medio donde vio la publicidad','Sin registro','Sugerencia: discontinuada.']];
+const ops = ['Equivalente','Recodificar','Nueva','Discontinuada'];
+const r = this.state.r;
+const filas = datos.map((d, i) => ({ tipo: d[0], antes: d[1], ahora: d[2], nota: r[i] ? 'Resuelto como «' + r[i].toLowerCase() + '» por C. Rojas' : d[3],
+ops: ops.map((t) => ({ t, on: r[i] === t ? 'true' : 'false', cls: r[i] === t ? 'btn mini' : 'btn sec mini', pick: () => this.setState({ r: { ...r, [i]: r[i] === t ? undefined : t } }) })) }));
+const n = Object.values(r).filter(Boolean).length;
+return { filas, resueltos: n, bloqueado: n < 7 };
+}
+}
+</script>
+</body>
+</html>

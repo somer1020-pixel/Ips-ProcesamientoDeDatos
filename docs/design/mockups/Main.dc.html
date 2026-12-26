@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Estudios</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Todos los estudios" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="estudios" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+  <div class="entre">
+    <h1>Estudios</h1>
+    <div class="fila">
+      <button type="button" class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nuevo estudio</button>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px">
+    <section class="card pila3">
+      <h2>Requiere una decisión</h2>
+      <div class="entre">
+        <div><h3>Retail Demo · Tracking de marca</h3><p class="muted">7 cambios de cuestionario sin resolver en la ola 2026-11. El cálculo está detenido.</p></div>
+        <a class="btn sec mini" href="CambiosOla.dc.html">Resolver cambios</a>
+      </div>
+      <div class="entre" style="border-top: 1px solid var(--border); padding-top: 16px">
+        <div><h3>Banco Demo · Experiencia Sucursales</h3><p class="muted">12 asociaciones sugeridas esperan aprobación.</p></div>
+        <a class="btn sec mini" href="Mapeo.dc.html">Revisar mapeo</a>
+      </div>
+      <div class="entre" style="border-top: 1px solid var(--border); padding-top: 16px">
+        <div><h3>Telco Demo · Satisfacción Hogar</h3><p class="muted">5 entregables listos para revisar y publicar.</p></div>
+        <a class="btn sec mini" href="Entregables.dc.html">Revisar entregables</a>
+      </div>
+    </section>
+
+    <section class="card pila3">
+      <h2>Trabajos</h2>
+      <div class="pila">
+        <div class="entre"><h3>Tablas de banner · Banco Demo 2026-11</h3><button type="button" class="btn quieto mini">Cancelar</button></div>
+        <div class="barra" role="img" aria-label="Avance 64 por ciento"><i style="width: 64%"></i></div>
+        <p class="cap">64% · 41 de 64 tablas · iniciado 21:04</p>
+      </div>
+      <div class="pila" style="border-top: 1px solid var(--border); padding-top: 16px">
+        <div class="entre"><h3>Lectura MDD/DDF · Retail Demo 2026-12</h3><button type="button" class="btn quieto mini">Cancelar</button></div>
+        <div class="barra" role="img" aria-label="Avance 18 por ciento"><i style="width: 18%"></i></div>
+        <p class="cap">18% · 1.001 de 5.560 casos · iniciado 21:12</p>
+      </div>
+      <div class="entre" style="border-top: 1px solid var(--border); padding-top: 16px">
+        <div class="pila" style="gap: 4px"><h3>Base SPSS · Telco Demo 2026-Q4</h3><p class="cap">Falló en el intento 3 de 3: disco de salida sin espacio.</p></div>
+        <div class="fila"><span class="b danger">Con error</span><button type="button" class="btn sec mini">Ver registro</button><button type="button" class="btn sec mini">Reintentar</button></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="pila3">
+    <div class="entre">
+      <div class="seg" role="group" aria-label="Módulo">
+        <button type="button" aria-pressed="true">Todos</button><button type="button" aria-pressed="false">CEX</button><button type="button" aria-pressed="false">BHT</button>
+      </div>
+      <div class="fila">
+        <label class="lab" for="buscar">Buscar</label>
+        <input id="buscar" class="inp" style="width: 280px" placeholder="Cliente o estudio">
+      </div>
+    </div>
+    <div class="scroll">
+    <table class="t">
+      <thead><tr><th scope="col" style="width: 26%">Estudio</th><th scope="col" style="width: 13%">Cliente</th><th scope="col" style="width: 8%">Módulo</th><th scope="col" style="width: 9%">Origen</th><th scope="col" class="n" style="width: 8%">Olas</th><th scope="col" class="n" style="width: 11%">Casos</th><th scope="col" style="width: 10%">Última ola</th><th scope="col" style="width: 15%">Estado</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><a href="Carga.dc.html">Experiencia Sucursales</a></th><td>Banco Demo</td><td>CEX</td><td>SPSS</td><td class="n">24</td><td class="n">28.812</td><td class="mono">2026-11</td><td><span class="b warning">Mapeo pendiente</span></td></tr>
+        <tr><th scope="row"><a href="CambiosOla.dc.html">Tracking de marca</a></th><td>Retail Demo</td><td>BHT</td><td>MDD/DDF</td><td class="n">180</td><td class="n">1.000.000</td><td class="mono">2026-11</td><td><span class="b danger">Detenido por cambios</span></td></tr>
+        <tr><th scope="row"><a href="Entregables.dc.html">Satisfacción Hogar</a></th><td>Telco Demo</td><td>CEX</td><td>SPSS</td><td class="n">12</td><td class="n">14.400</td><td class="mono">2026-Q4</td><td><span class="b info">En revisión</span></td></tr>
+        <tr><th scope="row"><a href="Entregables.dc.html">Salud de marca Bebidas</a></th><td>Bebidas Demo</td><td>BHT</td><td>MDD/DDF</td><td class="n">36</td><td class="n">43.200</td><td class="mono">2026-12</td><td><span class="b success">Publicado</span></td></tr>
+        <tr><th scope="row"><a href="Carga.dc.html">Postventa Autos</a></th><td>Autos Demo</td><td>CEX</td><td>SPSS</td><td class="n">1</td><td class="n">602</td><td class="mono">2026-12</td><td><span class="b neutral">Borrador</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":918}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

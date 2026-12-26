@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Acceso con segundo factor</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<main class="ingreso"><div>
+<div class="banda"><span class="sello" aria-hidden="true">CB</span><div style="display: flex; flex-direction: column; line-height: 1.25"><strong style="font-weight: 600; font-size: 20px">Portal de estudios</strong><span style="font-size: 13px; color: #cfd6ee">Experiencia de clientes y salud de marca</span></div></div>
+<div class="cuerpo-ingreso">
+<sc-if value="{{ paso1 }}" hint-placeholder-val="{{ true }}"><div class="pila3"><h1 style="font-size: 18px; line-height: 26px">Ingresar</h1><div class="campo"><label for="cor">Correo</label><input id="cor" class="inp" type="email" value="m.soto@bancodemo.example"></div><div class="campo"><label for="cla">Contraseña</label><input id="cla" class="inp" type="password" value="" autocomplete="off"></div><button type="button" class="btn" onClick="{{ seguir }}">Continuar</button><a href="#ayuda">Olvidé mi contraseña</a></div></sc-if>
+<sc-if value="{{ paso2 }}" hint-placeholder-val="{{ false }}"><div class="pila3"><h1 style="font-size: 18px; line-height: 26px">Confirme que es usted</h1><p class="muted">Escriba el código de 6 dígitos de su aplicación de autenticación.</p><div class="campo"><label for="cod">Código</label><input id="cod" class="inp mono" inputmode="numeric" maxlength="6" value=""></div><a class="btn" href="ClienteInicio.dc.html">Ingresar</a><button type="button" class="btn quieto" onClick="{{ volver }}">Volver</button></div></sc-if>
+<p class="cap">Acceso solo para usuarios autorizados. La sesión se cierra tras 15 minutos sin actividad.</p>
+</div>
+</div></main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":740}}'>
+class Component extends DCLogic {
+state = { paso: 1 };
+renderVals() { return { paso1: this.state.paso === 1, paso2: this.state.paso === 2, seguir: () => this.setState({ paso: 2 }), volver: () => this.setState({ paso: 1 }) }; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+@model TablesPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Tablas de banner"; ViewData["Activo"] = "tablas";
+    var p = Model.State.Plan; var b = Model.Bar; var wave = Format.Wave(b.Wave);
+    var root = $"/estudios/{Shell.Study!.Id}/tablas/estandar";
+    ViewData["Contexto"] = $"{Shell.Study.ClientName} · {Shell.Study.Name} · Ola {wave}";
+    var questions = Model.Catalog.Questions.ToDictionary(q => q.Id); var banners = Model.Catalog.Banners.ToDictionary(x => x.Id);
+}
+<div class="entre"><div class="pila gap4"><h1>Tablas de banner</h1><p class="sub">Plan «Estándar» v@(Model.State.PlanVersion), @p.Questions.Count tablas, ola @wave. Se guarda al cambiarlo y se reutiliza en la ola siguiente.</p></div>
+<div class="fila"><form method="post" action="@root/procesar?ola=@wave" asp-antiforgery="true"><button class="btn sec">Procesar @p.Questions.Count tablas</button></form><a class="btn" href="@root/excel?ola=@wave">Descargar Excel</a></div></div>
+<partial name="_Blocked" model="b" />
+<div class="cols">
+<form method="post" action="@root?ola=@wave" asp-antiforgery="true" hx-boost="true" class="pila3 c-fina">
+<section class="card pila3" style="background: var(--surface-100)"><h2>Filas</h2>
+<ul class="lista">@foreach (var q in p.Questions) {<li><span>@questions[q].Label</span><button class="btn quieto mini" name="quitar" value="@q" aria-label="Quitar @questions[q].Label">Quitar</button></li>}</ul>
+<div class="campo"><label for="agregarFila">Agregar pregunta</label><select id="agregarFila" name="agregarFila" class="inp" data-auto><option value="">Elegir…</option>@foreach (var q in Model.Catalog.Questions.Where(q => !p.Questions.Contains(q.Id))) {<option value="@q.Id">@q.Label</option>}</select></div>
+<h2>Columnas</h2>
+<ul class="lista"><li><span>Total</span><span class="cap" style="padding: 7px 10px">Siempre</span></li>@foreach (var x in p.Banners) {<li><span>@banners[x].Label</span><button class="btn quieto mini" name="quitar" value="@x" aria-label="Quitar @banners[x].Label">Quitar</button></li>}</ul>
+<div class="campo"><label for="agregarColumna">Agregar banner</label><select id="agregarColumna" name="agregarColumna" class="inp" data-auto><option value="">Elegir…</option>@foreach (var x in Model.Catalog.Banners.Where(x => !p.Banners.Contains(x.Id))) {<option value="@x.Id">@x.Label</option>}</select></div>
+<div class="campo"><label for="zona">Filtro</label><select id="zona" name="zona" class="inp" data-auto><option value="">Sin filtro</option>@foreach (var z in banners["zone"].Options) {<option value="@z" selected="@(z == p.Zone)">Zona @z</option>}</select></div></section>
+<section class="card pila3"><h2>Opciones</h2>
+<div class="campo"><label for="porcentaje">Porcentajes</label><select id="porcentaje" name="porcentaje" class="inp" data-auto>@foreach (var (v, t) in new[] { ("column", "Por columna"), ("row", "Por fila"), ("total", "Sobre el total") }) {<option value="@v" selected="@(v == p.Percent)">@t</option>}</select></div>
+<div class="campo"><label for="ponderado">Peso</label><select id="ponderado" name="ponderado" class="inp" data-auto><option value="true" selected="@p.Weighted">@Model.State.WeightName</option><option value="false" selected="@(!p.Weighted)">Sin ponderar</option></select></div>
+<div class="pila" style="gap: 0"><span class="lab">Significancia, dos colas</span><label class="chk"><input type="checkbox" name="s95" value="true" data-auto checked="@p.Show95">95%, letra mayúscula</label><label class="chk"><input type="checkbox" name="s90" value="true" data-auto checked="@p.Show90">90%, letra minúscula</label><label class="chk"><input type="checkbox" name="corregir" value="true" data-auto checked="@p.Correct">Corregir comparaciones múltiples</label></div>
+<div class="campo"><label for="referencia">Comparar total contra</label><select id="referencia" name="referencia" class="inp" data-auto><option value="">Ola anterior</option>@foreach (var w in b.Waves.Where(w => w != b.Wave)) {<option value="@Format.Wave(w)" selected="@(w == p.Reference)">@Format.Wave(w)</option>}</select></div></section>
+</form>
+<div class="pila3 c4">
+<form method="get" action="@root" hx-boost="true" class="fila"><label class="lab" for="ola">Ola</label><select id="ola" name="ola" class="inp" style="width: auto" data-auto>@foreach (var w in b.Waves) {<option value="@Format.Wave(w)" selected="@(w == b.Wave)">@Format.Wave(w)</option>}</select></form>
+@foreach (var t in Model.Result.Tables)
+{
+<div class="scroll"><table class="t densa banner"><thead><tr><th scope="col" style="min-width: 150px">@t.Title</th>@foreach (var c in t.Columns) {<th scope="col" class="n">@c.Group@if (c.Label.Length > 0) {<br>@c.Label}<br>(@c.Letter)</th>}</tr></thead><tbody>
+<tr><th scope="row" class="base">Casos sin ponderar</th>@foreach (var c in t.Columns) {<td class="n base">@Format.Integer(c.N)@if (c.LowBase) {<span title="Base con advertencia"> (!)</span>}</td>}</tr>
+<tr><th scope="row" class="base">Base ponderada</th>@foreach (var c in t.Columns) {<td class="n base">@Format.Integer(c.Weighted)</td>}</tr>
+<tr><th scope="row" class="base">Base efectiva</th>@foreach (var c in t.Columns) {<td class="n base">@Format.Integer(c.Effective)</td>}</tr>
+@foreach (var r in t.Rows)
+{
+    var net = r.Net ? "neto" : ""; var digits = r.Kind is "mean" or "sd" or "se" ? 2 : 1;
+    <tr><th scope="row" class="@net">@r.Label</th>@foreach (var c in r.Cells) {<td class="n @net">@if (c.Suppressed) {<span class="muted" title="Base insuficiente">*</span>} else {@Format.Number(c.Value!.Value, digits)@if (c.Trend is { Length: > 0 } tr) {<text> </text><span class="@(tr.Length == 1 ? "sig95" : "sig90")">@tr</span>}@if (c.Marks!.Count > 0) {<text> </text>foreach (var m in c.Marks) {<span class="@(m.Level == 95 ? "sig95" : "sig90")">@m.Letter</span>}}}</td>}</tr>
+}
+</tbody></table></div>
+}
+<section class="card pila"><h3>Notas</h3>
+<p>Porcentajes @(p.Percent switch { "row" => "por fila", "total" => "sobre el total", _ => "por columna" }), @(p.Weighted ? $"ponderados con {Model.State.WeightName}" : "sin ponderar"). Prueba z para proporciones y t para medias, con base efectiva. El NPS usa la varianza de su propia distribución.</p>
+@if (p.Percent == "column") { <p>Mayúscula: valor mayor que la columna indicada, 95%. Minúscula: mayor, 90%.@(Model.Result.Reference is { } rf ? $" En Total, ▲ y ▼ comparan con {Format.Wave(rf)} al 95%; con punto, al 90%." : "")</p> } else { <p>Las pruebas de significancia solo se muestran con porcentajes por columna.</p> }
+<p>(!) Base con advertencia, interpretar con cautela. * Base insuficiente: el dato se oculta y no se prueba.</p>
+<p>Total no se compara con sus propias columnas porque comparten encuestados.</p></section>
+</div></div>

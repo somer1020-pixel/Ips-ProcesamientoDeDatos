@@ -1,0 +1,46 @@
+@model CexPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Dashboard CEX"; ViewData["Activo"] = "cex";
+    var d = Model.Data; var b = Model.Bar; var study = Shell.Study!; var wave = Format.Wave(b.Wave); var root = $"/estudios/{study.Id}/cex";
+    ViewData["Contexto"] = $"{study.ClientName} · {study.Name} · Ola {wave}";
+    void Journey(string first, List<JourneyRow> rows)
+    {
+        <div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 32%">@first</th><th scope="col" class="n">Visitas</th><th scope="col" class="n">Top 2 Box</th><th scope="col" class="n">Brecha</th><th scope="col" class="n">NPS</th></tr></thead><tbody>
+        @foreach (var r in rows)
+        {
+            <tr><th scope="row">@r.Name@(r.LowBase ? " (!)" : "")</th><td class="n">@Format.Integer(r.N)</td>@if (r.Suppressed || r.Top is null) {<td class="muted n" colspan="3">Oculto, base insuficiente</td>} else {<td class="n">@Format.Percent(r.Top.Value)</td><td class="n">@Format.Signed(r.Gap!.Value) pp</td><td class="n">@Format.Number(r.Nps!.Value)</td>}</tr>
+        }
+        </tbody></table></div>
+    }
+}
+<div class="entre"><div class="pila gap4"><h1>Dashboard CEX</h1><p class="sub">@study.Name · Ola @wave · @Format.Integer(d.Cases) casos, base efectiva @Format.Integer(d.Effective)@(d.Waves.Count > 1 ? $" · agrupa {d.Waves.Count} olas" : "")</p></div>
+@if (Shell.CanDeliver) { <div class="fila"><a class="btn" href="/estudios/@study.Id/olas/@wave/entregables">Preparar publicación</a></div> }</div>
+<partial name="_Blocked" model="b" />
+<form method="get" action="@root" hx-boost="true" class="fila card fin gap16"><partial name="_PeriodFilters" model="b" />
+@foreach (var (name, label, key, options) in new[] { ("zona", "Zona", "zone", AnalysisController.Zones), ("edad", "Edad", "age", AnalysisController.Ages) })
+{
+<div class="campo f1"><label for="@name">@label</label><select id="@name" name="@name" class="inp" data-auto><option value="">Todas</option>@foreach (var o in options) {<option selected="@(b.Filters.GetValueOrDefault(key) == o)">@o</option>}</select></div>
+}
+<a class="btn sec" href="@root">Quitar filtros</a></form>
+<nav aria-label="Secciones del dashboard" class="fila anclas"><a href="#resumen">Resumen</a><a href="#tendencias">Tendencias</a><a href="#atributos">Atributos</a><a href="#journey">Journey</a><a href="#lealtad">Lealtad y riesgo de fuga</a><a href="#verbatims">Verbatims</a></nav>
+<div id="resumen"><partial name="_Kpis" model="d" /></div>
+<div class="g2"><section class="card pila3" id="tendencias"><h2>Top 2 Box y NPS por ola</h2>
+@{
+    var values = d.Trend.SelectMany(t => new[] { t.Top, t.Nps }).Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty(0).ToList();
+    var spec = Ui.Data(new { type = "line", labels = d.Trend.Select(t => $"{Format.Month(t.Wave)[..3]} {t.Wave[2..4]}"), min = Math.Min(0, Math.Floor(values.Min() / 20) * 20), max = Math.Ceiling((values.Max() + 1) / 20) * 20,
+        series = new object[] { new { name = "Top 2 Box", values = d.Trend.Select(t => t.Top) }, new { name = "NPS", values = d.Trend.Select(t => t.Nps) } } });
+}
+<div class="grafico" role="img" aria-label="Top 2 Box y NPS en las últimas @d.Trend.Count olas" data-chart="@spec"></div>
+<p class="cap">Top 2 Box en porcentaje; NPS en puntos de −100 a 100. Una ola con base insuficiente corta la línea.</p></section>
+<section class="card pila3" id="atributos"><div class="entre"><h2>Satisfacción por atributo</h2><a href="/estudios/@study.Id/drivers?ola=@wave">Ver drivers</a></div>
+<partial name="_Attributes" model="d.Attributes.OrderByDescending(a => a.Suppressed ? -1 : a.Top).ToList()" />
+<p class="cap">Top 2 Box, escala 1 a 7. Base: quienes evaluaron el atributo.</p></section></div>
+<div class="g2"><section class="card pila3" id="journey"><h2>Journey por canal</h2>@{ Journey("Canal", d.ByChannel); }<p class="cap">(!) Base con advertencia. Brecha frente al total mostrado.</p></section>
+<section class="card pila3"><h2>Journey por zona</h2>@{ Journey("Zona", d.ByZone); }<p class="cap">Etapa, punto de contacto y sucursal se agregan en la fase 3.</p></section></div>
+<div class="g2"><section class="card pila3" id="lealtad"><h2>Lealtad y riesgo de fuga</h2>
+<div class="aviso warning"><strong>Sin calcular: faltan las fórmulas de la empresa.</strong><span>No se muestra ningún valor hasta definirlas, programarlas y compararlas con un resultado de referencia.</span></div>
+@if (Shell.IsAdmin) { <div><a class="btn sec" href="/administracion#reglas">Definir componentes y pesos</a></div> }</section>
+<section class="card pila3" id="verbatims"><div class="entre"><h2>Verbatims autorizados</h2>@Ui.Badge("neutral", $"{Format.Integer(Model.Quotes.Sum(q => q.Cases))} de {Format.Integer(Model.Answered)}")</div>
+@foreach (var q in Model.Quotes.Take(3)) { <blockquote class="cita">«@q.Text»<br><span class="cap">@q.Codes</span></blockquote> }
+@if (Model.Quotes.Count == 0) { <p class="muted">Ninguna respuesta de esta ola está revisada. Solo lo revisado aparece aquí.</p>@if (Shell.CanProcess) {<div><a class="btn sec" href="/estudios/@study.Id/olas/@wave/abiertas/P14">Revisar respuestas</a></div>} }</section></div>

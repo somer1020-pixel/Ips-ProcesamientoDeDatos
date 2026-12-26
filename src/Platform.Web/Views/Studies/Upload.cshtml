@@ -1,0 +1,64 @@
+@model UploadPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Carga y validación"; ViewData["Activo"] = "carga";
+    var study = Shell.Study!; var wave = Format.Wave(Shell.Wave!);
+    var root = $"/estudios/{study.Id}/olas/{wave}";
+    var r = Model.Report; var spss = Model.Format == "spss"; var blocked = r.Blocking > 0;
+    string[] steps = ["Archivo", "Lectura", "Validación", "Mapeo", "Cambios entre olas", "Cálculo"];
+    var now = blocked ? 2 : 3;
+    var date = study.Waves.First(w => w.Wave == Shell.Wave);
+}
+<div class="entre"><div class="pila gap4"><h1>Carga y validación</h1><p class="sub">Ola @wave. El archivo original se guarda sin cambios.</p></div>
+<div class="fila"><button type="button" class="btn sec" data-pick="archivos">Reemplazar ola</button>
+@if (blocked) { <button type="button" class="btn" disabled>Continuar al mapeo</button> } else { <a class="btn" href="@root/mapeo">Continuar al mapeo</a> }</div></div>
+<section class="card"><ol class="pasos">
+@for (var i = 0; i < steps.Length; i++) { <li class="@(i < now ? "listo" : i == now ? "ahora" : "")" aria-current="@(i == now ? "step" : null)"><i>@(i < now ? "✓" : (i + 1).ToString())</i><span>@steps[i]</span></li> }
+</ol></section>
+<div class="cols">
+<div class="pila3 c1">
+<section class="card pila3"><h2>Archivo de origen</h2>
+<div class="seg" role="group" aria-label="Formato" style="align-self: flex-start"><button type="button" aria-pressed="@(spss ? "true" : "false")" hx-get="@root/carga?formato=spss">SPSS (.sav, .zsav)</button><button type="button" aria-pressed="@(spss ? "false" : "true")" hx-get="@root/carga?formato=mdd">MDD + DDF</button></div>
+<form method="post" action="@root/carga" enctype="multipart/form-data" asp-antiforgery="true" class="pila zona-carga">
+  <h3>Arrastre el archivo aquí</h3>
+  <p class="muted">@(spss ? "Un .sav o .zsav." : "Suba el MDD y el DDF juntos: se comprueba que tengan el mismo nombre.") Use solo datos sintéticos en esta versión.</p>
+  <input id="archivos" type="file" name="archivos" data-auto class="visually-hidden" tabindex="-1" aria-label="Archivo de origen" accept="@(spss ? ".sav,.zsav" : ".mdd,.ddf")" multiple="@(!spss)">
+  <button type="button" class="btn sec" data-pick="archivos">Elegir archivo</button>
+</form>
+@if (Model.Upload is { } u)
+{
+<div class="pila">
+  <div class="entre corte8"><span class="muted">Nombre</span><span class="mono">@u.FileName</span></div>
+  <div class="entre corte8"><span class="muted">Tamaño</span><span>@Format.Bytes(u.Size)</span></div>
+  <div class="entre corte8"><span class="muted">Huella SHA-256</span><span class="mono" title="@u.Sha256">@(u.Sha256[..4])…@(u.Sha256[^4..])</span></div>
+  <div class="entre corte8"><span class="muted">Cargado</span><span>@Format.DateTime(u.At)</span></div>
+  <div class="entre corte8"><span class="muted">Usuario</span><span>@u.User</span></div>
+</div>
+<div class="aviso info">@u.Note</div>
+}
+else
+{
+<div class="pila">
+  <div class="entre corte8"><span class="muted">Origen</span><span>Ola sintética del motor</span></div>
+  <div class="entre corte8"><span class="muted">Casos</span><span>@Format.Integer(date.Cases)</span></div>
+  <div class="entre corte8"><span class="muted">Versión de datos</span><span class="mono">v@(Model.DataVersion)</span></div>
+</div>
+}
+</section>
+<section class="card pila3"><h2>Conservación al leer</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 60%">Elemento</th><th scope="col" class="n" style="width: 40%">Leído</th></tr></thead><tbody>
+@foreach (var x in r.Reading) { <tr><th scope="row">@x.Name</th><td class="n">@Format.Integer(x.Value)</td></tr> }
+</tbody></table></div></section>
+</div>
+<div class="pila3 c2">
+<section class="card pila3"><div class="entre"><h2>Informe de validación</h2><div class="fila">@if (blocked) {@Ui.Badge("danger", $"{r.Blocking} {(r.Blocking == 1 ? "bloquea" : "bloquean")}")}@Ui.Badge("warning", $"{r.Warnings} advertencias")@Ui.Badge("success", $"{r.Ok} sin novedad")</div></div>
+@if (r.Duplicates.Count > 0)
+{
+<div class="aviso danger"><strong>Hay @r.Duplicates.Count ID duplicados. La ola no se puede calcular hasta resolverlos.</strong><span>Se conserva el primer registro. El otro queda fuera del cálculo y permanece en el archivo original.</span>
+<form method="post" action="@root/carga/duplicados" asp-antiforgery="true" hx-boost="true" data-confirm="Se conservará el primer registro de @string.Join(" y ", r.Duplicates). ¿Continuar?"><button class="btn sec mini">Resolver duplicados</button></form></div>
+}
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 26%">Control</th><th scope="col" style="width: 48%">Resultado</th><th scope="col" style="width: 26%">Efecto</th></tr></thead><tbody>
+@foreach (var c in r.Checks) { <tr><th scope="row">@c.Name</th><td>@c.Result</td><td>@(c.Severity switch { "blocking" => Ui.Badge("danger", "Bloquea"), "warning" => Ui.Badge("warning", "Advertencia"), _ => Ui.Badge("success", "Correcto") })</td></tr> }
+</tbody></table></div>
+<div class="fila"><a class="btn sec mini" href="@root/carga/informe">Descargar informe</a><span class="cap">Las advertencias permiten seguir.</span></div></section>
+</div></div>

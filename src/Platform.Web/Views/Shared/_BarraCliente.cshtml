@@ -1,0 +1,9 @@
+@inject Shell Shell
+@{ var user = Shell.User; }
+<header class="topbar">
+  <a class="marca" href="/portal"><span class="sello" aria-hidden="true">CB</span><span>ProcesamientoDeDatos <small class="solo-ancho">· Portal de estudios · Datos sintéticos</small></span></a>
+  <span style="flex: 1"></span>
+  <a class="btn navy" href="/portal">Mis estudios</a>
+  <div class="persona"><span class="avatar" aria-hidden="true">@user.Initials</span><span class="solo-ancho"><b>@user.Name · @PlatformStore.Clients.First(c => c.Id == user.ClientId).Name</b><small>Cliente</small></span></div>
+  <form method="post" action="/salir" asp-antiforgery="true"><button class="btn navy">@Ui.Icon("salir", 15)Salir</button></form>
+</header>

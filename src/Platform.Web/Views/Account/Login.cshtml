@@ -1,0 +1,16 @@
+@model LoginModel
+@{ Layout = "_PlainLayout"; ViewData["Title"] = "Ingresar"; }
+<div>
+<partial name="_Banda" />
+<form class="cuerpo-ingreso" method="post" action="/ingresar" asp-antiforgery="true">
+  <h1 style="font-size: 18px; line-height: 26px">Ingresar</h1>
+  @if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
+  <input type="hidden" name="volver" value="@Model.ReturnUrl">
+  <div class="campo"><label for="correo">Correo</label><input id="correo" name="correo" class="inp" type="email" value="@Model.Email" autocomplete="username" required autofocus></div>
+  <div class="campo"><label for="clave">Contraseña</label><input id="clave" name="clave" class="inp" type="password" autocomplete="current-password" required></div>
+  <button class="btn">Continuar</button>
+  <details><summary style="color: var(--teal-text)">Olvidé mi contraseña</summary><p class="muted">Pida a la persona que administra la plataforma que la restablezca.</p></details>
+  @if (Model.Hint is not null) { <div class="aviso info"><strong>Modo de demostración</strong><span>Correos: a.fuentes@@demo.example (administración), c.rojas@@demo.example, l.perez@@demo.example o m.soto@@bancodemo.example (cliente). Contraseña: @Model.Hint</span></div> }
+  <p class="cap">Acceso solo para usuarios autorizados. La sesión se cierra tras 15 minutos sin actividad.</p>
+</form>
+</div>

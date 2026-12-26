@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Preguntas abiertas</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Banco Demo · Experiencia Sucursales · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="codificacion" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Preguntas abiertas</h1><p class="sub">P14 «¿Por qué evalúa así su visita?» · 1.095 respuestas de 1.204 casos</p></div><div class="fila"><button type="button" class="btn sec">Exportar a Excel</button><button type="button" class="btn sec">Importar codificación</button><button type="button" class="btn">Marcar como revisada</button></div></div><section class="card"><div class="fila" style="gap: 8px 24px"><span class="b neutral">Pendiente 212</span><span class="b warning">Sugerida 318</span><span class="b info">Codificada 401</span><span class="b success">Revisada 164</span><span class="cap">Solo los códigos revisados entran a las tablas.</span></div></section><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div style="flex: 1 1 310px"><section class="card pila3"><div class="entre"><h2>Libro de códigos v6</h2><button type="button" class="btn sec mini">Agregar código</button></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 75%">Código</th><th scope="col" class="n" style="width: 25%">Casos</th></tr></thead><tbody><tr><th scope="row"><span style="font-weight: 600">100 Aspectos negativos</span></th><td class="n">296</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">110 Espera larga</span></th><td class="n">142</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">120 Pocas cajas</span></th><td class="n">78</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">130 No resuelve en una visita</span></th><td class="n">61</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">140 Fallas de sistema</span></th><td class="n">32</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">150 Falta de información</span></th><td class="n">18</td></tr>
+<tr><th scope="row"><span style="font-weight: 600">200 Aspectos positivos</span></th><td class="n">371</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">210 Buen trato</span></th><td class="n">238</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">220 Resolución rápida</span></th><td class="n">119</td></tr>
+<tr><th scope="row"><span style="padding-left: 16px">230 Sucursal cómoda</span></th><td class="n">45</td></tr>
+<tr><th scope="row"><span style="font-weight: 600">900 Otros</span></th><td class="n">27</td></tr>
+<tr><th scope="row"><span style="font-weight: 600">990 No responde</span></th><td class="n">109</td></tr>
+</tbody></table></div>
+<p class="cap">Una respuesta puede tener varios códigos. Cada grupo cuenta personas, por eso es menor que la suma de sus códigos.</p></section></div>
+<div class="pila3" style="flex: 3 1 620px; min-width: 0">
+<div class="fila" style="align-items: flex-end; gap: 16px"><div class="campo" style="flex: 1 1 240px"><label for="c14">Buscar en respuestas</label><input id="c14" class="inp" type="text" value=""></div><div class="campo" style="flex: 0 1 220px"><label for="c15">Agrupar textos</label><select id="c15" class="inp"><option>Similares, 85% o más</option><option>Idénticos</option><option>Sin agrupar</option></select></div><div class="campo" style="flex: 0 1 180px"><label for="c16">Estado</label><select id="c16" class="inp"><option>Todos</option><option>Pendiente</option><option>Sugerida</option><option>Codificada</option><option>Revisada</option></select></div></div>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 40%">Respuestas agrupadas</th><th scope="col" class="n" style="width: 8%">Casos</th><th scope="col" style="width: 26%">Código</th><th scope="col" class="n" style="width: 10%">Parecido</th><th scope="col" style="width: 16%">Estado</th></tr></thead><tbody><tr><th scope="row"><label class="chk"><input type="checkbox" checked=""><span>Mucho tiempo de espera / demasiada espera / esperé mucho</span></label></th><td class="n">86</td><td>110 Espera larga</td><td class="n">96%</td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span>Amables / muy amable la señorita / buen trato</span></label></th><td class="n">71</td><td>210 Buen trato</td><td class="n">98%</td><td><span class="b success">Revisada</span></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span>No había cajeros / pocas cajas abiertas</span></label></th><td class="n">44</td><td>120 Pocas cajas</td><td class="n">91%</td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span>me resolvieron altiro / rápido y resuelto</span></label></th><td class="n">38</td><td>220 Resolución rápida</td><td class="n">83%</td><td><span class="b info">Codificada</span></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span>Tuve que volver al otro día</span></label></th><td class="n">23</td><td>130 No resuelve en una visita</td><td class="n">79%</td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span>El sistema estaba caído y nadie explicaba</span></label></th><td class="n">9</td><td>140 Fallas de sistema, 150 Falta de información</td><td class="n">68%</td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span>ok</span></label></th><td class="n">31</td><td><span class="muted">Sin sugerencia</span></td><td class="n"><br></td><td><span class="b neutral">Pendiente</span></td></tr>
+</tbody></table></div>
+<section class="card"><div class="entre"><div class="pila" style="gap: 4px"><h3>1 grupo seleccionado, 86 respuestas</h3><p class="muted">Sugerido por 214 respuestas ya aprobadas en olas anteriores.</p></div><div class="fila"><button type="button" class="btn">Confirmar 110 Espera larga</button><button type="button" class="btn sec">Elegir otros códigos</button><button type="button" class="btn sec">Separar grupo</button></div></div></section>
+<p class="cap">Los textos se procesan solo en el servidor de la empresa. No se envían a servicios externos.</p>
+</div></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1039}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

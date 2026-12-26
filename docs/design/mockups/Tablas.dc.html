@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tablas de banner</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Banco Demo · Experiencia Sucursales · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="tablas" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Tablas de banner</h1><p class="sub">Plan «Sucursales estándar» v3, 64 tablas. Se reutiliza en la ola siguiente.</p></div><div class="fila"><button type="button" class="btn sec">Guardar plan</button><button type="button" class="btn sec">Procesar 64 tablas</button><button type="button" class="btn">Descargar Excel</button></div></div><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div class="pila3" style="flex: 1 1 250px">
+<section class="card pila3" style="background: var(--surface-100)"><h2>Filas</h2>
+<ul class="pila" style="list-style: none; margin: 0; padding: 0; gap: 6px"><li class="entre" style="flex-wrap: nowrap; background: var(--surface-200); border: 1px solid var(--border); border-radius: 6px; padding: 4px 4px 4px 12px"><span>P1 Satisfacción general</span><button type="button" class="btn quieto mini" aria-label="Quitar P1 Satisfacción general">Quitar</button></li><li class="entre" style="flex-wrap: nowrap; background: var(--surface-200); border: 1px solid var(--border); border-radius: 6px; padding: 4px 4px 4px 12px"><span>P2 Recomendación</span><button type="button" class="btn quieto mini" aria-label="Quitar P2 Recomendación">Quitar</button></li></ul>
+<button type="button" class="btn sec mini">Agregar pregunta o neto</button>
+<h2>Columnas</h2>
+<ul class="pila" style="list-style: none; margin: 0; padding: 0; gap: 6px"><li class="entre" style="flex-wrap: nowrap; background: var(--surface-200); border: 1px solid var(--border); border-radius: 6px; padding: 4px 4px 4px 12px"><span>Total</span><button type="button" class="btn quieto mini" aria-label="Quitar Total">Quitar</button></li><li class="entre" style="flex-wrap: nowrap; background: var(--surface-200); border: 1px solid var(--border); border-radius: 6px; padding: 4px 4px 4px 12px"><span>Sexo</span><button type="button" class="btn quieto mini" aria-label="Quitar Sexo">Quitar</button></li><li class="entre" style="flex-wrap: nowrap; background: var(--surface-200); border: 1px solid var(--border); border-radius: 6px; padding: 4px 4px 4px 12px"><span>Edad</span><button type="button" class="btn quieto mini" aria-label="Quitar Edad">Quitar</button></li><li class="entre" style="flex-wrap: nowrap; background: var(--surface-200); border: 1px solid var(--border); border-radius: 6px; padding: 4px 4px 4px 12px"><span>Canal</span><button type="button" class="btn quieto mini" aria-label="Quitar Canal">Quitar</button></li></ul>
+<button type="button" class="btn sec mini">Agregar o anidar banner</button>
+<div class="campo" style="min-width: 0"><label for="c17">Filtro</label><select id="c17" class="inp"><option>Sin filtro</option><option>Zona Metropolitana</option></select></div></section>
+<section class="card pila3"><h2>Opciones</h2>
+<div class="campo" style="min-width: 0"><label for="c18">Porcentajes</label><select id="c18" class="inp"><option>Por columna</option><option>Por fila</option><option>Sobre el total</option></select></div>
+<div class="campo" style="min-width: 0"><label for="c19">Peso</label><select id="c19" class="inp"><option>rim_v3</option><option>Sin ponderar</option></select></div>
+<div class="pila" style="gap: 0"><span class="lab">Significancia, dos colas</span><label class="chk"><input type="checkbox" checked>95%, letra mayúscula</label><label class="chk"><input type="checkbox" checked>90%, letra minúscula</label><label class="chk"><input type="checkbox">Corregir comparaciones múltiples</label></div>
+<div class="campo" style="min-width: 0"><label for="c20">Comparar total contra</label><select id="c20" class="inp"><option>Ola anterior (2026-10)</option><option>Otra ola o periodo</option></select></div></section>
+</div>
+<div class="pila3" style="flex: 4 1 700px; min-width: 0">
+<div class="scroll"><table class="t densa banner"><thead><tr><th scope="col" style="width: 19%">P1. Satisfacción general</th><th scope="col" class="n" style="width: 8.1%">Total<br>(A)</th><th scope="col" class="n" style="width: 8.1%">Sexo<br>Hombre<br>(B)</th><th scope="col" class="n" style="width: 8.1%">Sexo<br>Mujer<br>(C)</th><th scope="col" class="n" style="width: 8.1%">Edad<br>18-34<br>(D)</th><th scope="col" class="n" style="width: 8.1%">Edad<br>35-54<br>(E)</th><th scope="col" class="n" style="width: 8.1%">Edad<br>55+<br>(F)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>Caja<br>(G)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>Ejecutivo<br>(H)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>Autoservicio<br>(I)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>App<br>(J)</th></tr></thead><tbody><tr><th scope="row" class="base">Casos sin ponderar</th><td class="n base">1.204</td><td class="n base">539</td><td class="n base">665</td><td class="n base">313</td><td class="n base">500</td><td class="n base">391</td><td class="n base">569</td><td class="n base">570</td><td class="n base">41 <span title="Base entre 30 y 49">(!)</span></td><td class="n base">24</td></tr>
+<tr><th scope="row" class="base">Base ponderada</th><td class="n base">1.204</td><td class="n base">590</td><td class="n base">614</td><td class="n base">409</td><td class="n base">445</td><td class="n base">349</td><td class="n base">575</td><td class="n base">563</td><td class="n base">41</td><td class="n base">24</td></tr>
+<tr><th scope="row" class="base">Base efectiva</th><td class="n base">1.090</td><td class="n base">489</td><td class="n base">610</td><td class="n base">292</td><td class="n base">468</td><td class="n base">367</td><td class="n base">514</td><td class="n base">517</td><td class="n base">38</td><td class="n base">21</td></tr>
+<tr><th scope="row" class="neto">Top 2 Box (6-7)</th><td class="n neto">60,8</td><td class="n neto">57,7</td><td class="n neto">63,7 <span class="sig95">B</span></td><td class="n neto">54,3</td><td class="n neto">62,3 <span class="sig95">D</span></td><td class="n neto">66,3 <span class="sig95">D</span></td><td class="n neto">55,4</td><td class="n neto">66,8 <span class="sig95">GI</span></td><td class="n neto">49,5</td><td class=" n neto"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">7 Muy satisfecho</th><td class="n">30,4 <span class="sig90">▲·</span></td><td class="n">29,4</td><td class="n">31,4</td><td class="n">25,7</td><td class="n">30,6</td><td class="n">35,8 <span class="sig95">D</span></td><td class="n">25,3</td><td class="n">36,3 <span class="sig95">GI</span></td><td class="n">19,4</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">6</th><td class="n">30,4</td><td class="n">28,4</td><td class="n">32,2</td><td class="n">28,6</td><td class="n">31,8</td><td class="n">30,6</td><td class="n">30,1</td><td class="n">30,5</td><td class="n">30,1</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">5</th><td class="n">19,5</td><td class="n">21,5</td><td class="n">17,7</td><td class="n">24,6 <span class="sig95">EF</span></td><td class="n">17,8</td><td class="n">15,9</td><td class="n">19,9</td><td class="n">18,7</td><td class="n">25,3</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row" class="neto">Bottom 4 Box (1-4)</th><td class="n neto">19,7 <span class="sig90">▼·</span></td><td class="n neto">20,8</td><td class="n neto">18,6</td><td class="n neto">21,1</td><td class="n neto">19,9</td><td class="n neto">17,8</td><td class="n neto">24,6 <span class="sig95">H</span></td><td class="n neto">14,5</td><td class="n neto">25,2 <span class="sig90">h</span></td><td class=" n neto"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row" class="neto">Satisfacción neta</th><td class="n neto">41,1 <span class="sig90">▲·</span></td><td class="n neto">36,9</td><td class="n neto">45,0 <span class="sig90">b</span></td><td class="n neto">33,2</td><td class="n neto">42,4</td><td class="n neto">48,5 <span class="sig95">D</span></td><td class="n neto">30,8</td><td class="n neto">52,3 <span class="sig95">GI</span></td><td class="n neto">24,3</td><td class=" n neto"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">Media</th><td class="n">5,56 <span class="sig95">▲</span></td><td class="n">5,50</td><td class="n">5,63</td><td class="n">5,40</td><td class="n">5,58 <span class="sig90">d</span></td><td class="n">5,73 <span class="sig95">D</span></td><td class="n">5,35</td><td class="n">5,79 <span class="sig95">GI</span></td><td class="n">5,27</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">Desviación estándar</th><td class="n">1,42</td><td class="n">1,45</td><td class="n">1,39</td><td class="n">1,47</td><td class="n">1,41</td><td class="n">1,35</td><td class="n">1,51</td><td class="n">1,30</td><td class="n">1,39</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">Error estándar</th><td class="n">0,04</td><td class="n">0,07</td><td class="n">0,06</td><td class="n">0,09</td><td class="n">0,07</td><td class="n">0,07</td><td class="n">0,07</td><td class="n">0,06</td><td class="n">0,23</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+</tbody></table></div>
+<div class="scroll"><table class="t densa banner"><thead><tr><th scope="col" style="width: 19%">P2. Recomendación</th><th scope="col" class="n" style="width: 8.1%">Total<br>(A)</th><th scope="col" class="n" style="width: 8.1%">Sexo<br>Hombre<br>(B)</th><th scope="col" class="n" style="width: 8.1%">Sexo<br>Mujer<br>(C)</th><th scope="col" class="n" style="width: 8.1%">Edad<br>18-34<br>(D)</th><th scope="col" class="n" style="width: 8.1%">Edad<br>35-54<br>(E)</th><th scope="col" class="n" style="width: 8.1%">Edad<br>55+<br>(F)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>Caja<br>(G)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>Ejecutivo<br>(H)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>Autoservicio<br>(I)</th><th scope="col" class="n" style="width: 8.1%">Canal<br>App<br>(J)</th></tr></thead><tbody><tr><th scope="row">Promotores (9-10)</th><td class="n">50,0 <span class="sig95">▲</span></td><td class="n">49,8</td><td class="n">50,2</td><td class="n">47,2</td><td class="n">49,5</td><td class="n">53,9 <span class="sig90">d</span></td><td class="n">43,1</td><td class="n">57,4 <span class="sig95">GI</span></td><td class="n">37,1</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">Pasivos (7-8)</th><td class="n">37,0</td><td class="n">35,5</td><td class="n">38,4</td><td class="n">37,1</td><td class="n">38,2</td><td class="n">35,2</td><td class="n">40,8 <span class="sig95">H</span></td><td class="n">32,7</td><td class="n">48,7 <span class="sig95">H</span></td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row">Detractores (0-6)</th><td class="n">13,0</td><td class="n">14,7 <span class="sig90">c</span></td><td class="n">11,4</td><td class="n">15,7 <span class="sig90">f</span></td><td class="n">12,3</td><td class="n">10,8</td><td class="n">16,1 <span class="sig95">H</span></td><td class="n">9,9</td><td class="n">14,2</td><td class=" n"><span class="muted" title="Base menor que 30">*</span></td></tr>
+<tr><th scope="row" class="neto">NPS</th><td class="n neto">37,0 <span class="sig90">▲·</span></td><td class="n neto">35,0</td><td class="n neto">38,9</td><td class="n neto">31,5</td><td class="n neto">37,2</td><td class="n neto">43,1 <span class="sig95">D</span></td><td class="n neto">27,0</td><td class="n neto">47,6 <span class="sig95">GI</span></td><td class="n neto">22,9</td><td class=" n neto"><span class="muted" title="Base menor que 30">*</span></td></tr>
+</tbody></table></div>
+<section class="card pila"><h3>Notas</h3>
+<p>Porcentajes por columna, ponderados con rim_v3. Prueba z para proporciones y t para medias, con base efectiva. El NPS usa la varianza de su propia distribución.</p>
+<p>Mayúscula: valor mayor que la columna indicada, 95%. Minúscula: mayor, 90%. En Total, ▲ y ▼ comparan con 2026-10 al 95%; con punto, al 90%.</p>
+<p>(!) Base entre 30 y 49 casos, interpretar con cautela. * Base menor que 30: el dato se oculta y no se prueba.</p>
+<p>Total no se compara con sus propias columnas porque comparten encuestados.</p></section>
+</div></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1266}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

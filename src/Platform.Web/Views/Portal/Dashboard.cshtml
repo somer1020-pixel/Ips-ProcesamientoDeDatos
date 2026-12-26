@@ -1,0 +1,24 @@
+@model PortalDashboardPage
+@{
+    ViewData["Title"] = Model.Study.Name; ViewData["Detalle"] = false;
+    var d = Model.Data; var p = Model.Publication; var root = $"/portal/{p.Id}/dashboard"; var c = d.Cards["csat"];
+    var hidden = d.Cards.Values.Any(x => x.Suppressed);
+    var rules = ((EngineQuery)p.Snapshot).Rules;
+    void Chips(string label, string name, string current, string all, string[] options)
+    {
+        <div class="pila gap4"><span class="lab">@label</span><div class="fila" role="group" aria-label="@label">@foreach (var o in options.Prepend(all)) {<button type="button" class="chip @(o == current ? "on" : "")" aria-pressed="@(o == current ? "true" : "false")" hx-get="@root?canal=@Uri.EscapeDataString(name == "canal" ? o : Model.Channel)&zona=@Uri.EscapeDataString(name == "zona" ? o : Model.Zone)" hx-push-url="true">@o</button>}</div></div>
+    }
+}
+<div class="entre"><div class="pila gap4"><h1>@Model.Study.Name</h1><p class="sub">Dashboard de la ola @Format.Wave(p.Wave)</p></div><div class="fila"><a class="btn sec" href="/portal?publicacion=@p.Id">Descargar archivos</a></div></div>
+<div class="card fila" style="gap: 16px 32px">@{ Chips("Canal", "canal", Model.Channel, "Todos", AnalysisController.Channels); Chips("Zona", "zona", Model.Zone, "Todas", AnalysisController.Zones); }</div>
+@if (hidden)
+{
+<section class="card pila3 vacio"><h2>Muy pocos casos para mostrar este resultado</h2><p class="muted">La combinación elegida tiene menos de @rules.MinBase casos en algún indicador. Quite un filtro para ver el resultado.</p><button type="button" class="btn sec" hx-get="@root" hx-push-url="true">Quitar filtros</button></section>
+}
+else
+{
+<div class="fila"><span>Base: <strong class="fuerte">@Format.Integer(d.Cases) casos</strong></span>@if (d.Cards.Values.Any(x => x.LowBase)) {@Ui.Badge("warning", $"Base entre {rules.MinBase} y {rules.WarnBase - 1}, interprete con cautela")}</div>
+<partial name="_Kpis" model="d" />
+<section class="card pila3"><h2>Satisfacción por atributo</h2><partial name="_Attributes" model="d.Attributes" /><p class="cap">Top 2 Box, escala 1 a 7. El orden es siempre el mismo.</p></section>
+}
+<p class="cap">Datos sintéticos ponderados. Bases sin ponderar. Encuestas de @Format.Month(p.Wave) de @p.Wave[..4]. Los resultados con menos de @rules.MinBase casos no se muestran.</p>

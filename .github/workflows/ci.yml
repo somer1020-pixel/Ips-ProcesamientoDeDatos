@@ -1,0 +1,41 @@
+name: Pruebas
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: 1
+jobs:
+  datos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rechazar archivos de datos
+        run: ./scripts/revisar-datos.sh
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install uv
+      - run: uv sync --project engine --locked
+      - name: Motor
+        working-directory: engine
+        run: |
+          uv run ruff check .
+          uv run pytest -q
+      - name: Aplicación web y lector
+        run: dotnet test --solution ProcesamientoDeDatos.slnx
+      - name: Recorrido en navegador
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/navegador" playwright@1
+          export NODE_PATH="$RUNNER_TEMP/navegador/node_modules"
+          node "$NODE_PATH/playwright/cli.js" install --with-deps chromium
+          setsid ./scripts/iniciar.sh > app.log 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:5080/ingresar && break; sleep 1; done
+          node tests/e2e/recorrido.cjs || { cat app.log; exit 1; }

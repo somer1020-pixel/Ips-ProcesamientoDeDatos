@@ -1,0 +1,18 @@
+@inject Shell Shell
+<!doctype html>
+<html lang="es">
+<head><partial name="_Head" /></head>
+<body>
+<div class="app">
+<a class="saltar" href="#main">Saltar al contenido</a>
+<partial name="_Barra" />
+<div class="cuerpo">
+<div class="lado"><partial name="_Menu" /></div>
+<main class="main" id="main" hx-target="#main" hx-select="#main" hx-select-oob="#menu,#barra" hx-swap="outerHTML show:none">
+<partial name="_Notices" />
+@RenderBody()
+</main>
+</div>
+</div>
+</body>
+</html>

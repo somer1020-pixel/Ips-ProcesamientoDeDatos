@@ -1,0 +1,71 @@
+@model StudiesPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Estudios"; ViewData["Activo"] = "estudios"; ViewData["Contexto"] = "Todos los estudios";
+    string Link(Study s)
+    {
+        if (s.Waves.Count == 0) return "";
+        var state = Model.Status(s).Text;
+        var wave = $"/estudios/{s.Id}/olas/{Format.Wave(s.LastWave!)}";
+        if (Shell.CanProcess && state != "Publicado" && state != "En revisión") return $"{wave}/{(state == "Detenido por cambios" ? "cambios" : state == "Mapeo pendiente" ? "mapeo" : "carga")}";
+        return Shell.CanDeliver ? $"{wave}/entregables" : $"/estudios/{s.Id}/{s.Module.ToString().ToLowerInvariant()}";
+    }
+}
+<div class="entre">
+  <h1>Estudios</h1>
+  @if (Shell.IsAdmin) { <button type="button" class="btn" data-open="nuevo">@Ui.Icon("mas", 16)Nuevo estudio</button> }
+</div>
+@if (Shell.IsAdmin)
+{
+<dialog id="nuevo" aria-labelledby="nuevo-t">
+  <form method="post" action="/estudios" asp-antiforgery="true" class="pila3">
+    <h2 id="nuevo-t">Nuevo estudio</h2>
+    <div class="campo"><label for="nombre">Nombre</label><input id="nombre" name="nombre" class="inp" maxlength="80" required></div>
+    <div class="campo"><label for="cliente">Cliente</label><select id="cliente" name="cliente" class="inp">@foreach (var c in PlatformStore.Clients) {<option value="@c.Id">@c.Name</option>}</select></div>
+    <div class="fila junta gap16">
+      <div class="campo f1"><label for="n-modulo">Módulo</label><select id="n-modulo" name="modulo" class="inp"><option>CEX</option><option>BHT</option></select></div>
+      <div class="campo f1"><label for="origen">Origen</label><select id="origen" name="origen" class="inp"><option>SPSS</option><option>MDD/DDF</option></select></div>
+    </div>
+    <div class="fila"><button class="btn">Crear estudio</button><button type="button" class="btn sec" data-close>Cancelar</button></div>
+  </form>
+</dialog>
+}
+<div class="g2">
+  <section class="card pila3">
+    <h2>Requiere una decisión</h2>
+    @if (Model.Decisions.Count == 0) { <p class="muted">No hay decisiones pendientes.</p> }
+    @for (var i = 0; i < Model.Decisions.Count; i++)
+    {
+        var d = Model.Decisions[i];
+        <div class="entre @(i > 0 ? "corte" : "")"><div style="flex: 1 1 240px"><h3>@d.Title</h3><p class="muted">@d.Text</p></div><a class="btn sec mini" href="@d.Url">@d.Action</a></div>
+    }
+  </section>
+  <section class="card pila3">
+    <h2>Trabajos</h2>
+    <div hx-get="/trabajos" hx-trigger="load" hx-swap="outerHTML" hx-select="unset" hx-select-oob="unset" hx-target="this"><p class="muted">Cargando…</p></div>
+  </section>
+</div>
+<section class="pila3">
+  <form class="entre" method="get" action="/estudios" hx-boost="true">
+    <div class="seg" role="group" aria-label="Módulo">
+      <button name="modulo" value="" aria-pressed="@(Model.Module is null ? "true" : "false")">Todos</button><button name="modulo" value="CEX" aria-pressed="@(Model.Module == StudyModule.CEX ? "true" : "false")">CEX</button><button name="modulo" value="BHT" aria-pressed="@(Model.Module == StudyModule.BHT ? "true" : "false")">BHT</button>
+    </div>
+    <div class="fila">
+      <label class="lab" for="buscar">Buscar</label>
+      <input id="buscar" name="buscar" class="inp w-med" placeholder="Cliente o estudio" value="@Model.Search">
+    </div>
+  </form>
+  <div class="scroll">
+  <table class="t">
+    <thead><tr><th scope="col" style="width: 26%">Estudio</th><th scope="col" style="width: 13%">Cliente</th><th scope="col" style="width: 8%">Módulo</th><th scope="col" style="width: 9%">Origen</th><th scope="col" class="n" style="width: 8%">Olas</th><th scope="col" class="n" style="width: 11%">Casos</th><th scope="col" style="width: 10%">Última ola</th><th scope="col" style="width: 15%">Estado</th></tr></thead>
+    <tbody>
+    @foreach (var s in Model.Studies)
+    {
+        var (kind, text) = Model.Status(s);
+        <tr><th scope="row">@if (Link(s) is { Length: > 0 } url) {<a href="@url">@s.Name</a>} else {@s.Name}</th><td>@s.ClientName</td><td>@s.Module</td><td>@s.Source</td><td class="n">@s.Waves.Count</td><td class="n">@Format.Integer(s.Waves.Sum(w => w.Cases))</td><td class="mono">@(s.LastWave is { } w ? Format.Wave(w) : "–")</td><td>@Ui.Badge(kind, text)</td></tr>
+    }
+    @if (Model.Studies.Count == 0) { <tr><td colspan="8" class="muted">Ningún estudio coincide con la búsqueda.</td></tr> }
+    </tbody>
+  </table>
+  </div>
+</section>

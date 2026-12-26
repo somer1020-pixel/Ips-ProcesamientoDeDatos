@@ -1,0 +1,3 @@
+@model FilterBar
+<div class="campo f1"><label for="ola">Ola</label><select id="ola" name="ola" class="inp" data-auto>@foreach (var w in Model.Waves) {<option value="@Format.Wave(w)" selected="@(w == Model.Wave)">@Format.Wave(w)</option>}</select></div>
+<div class="campo f2"><label for="periodo">Ver como</label><select id="periodo" name="periodo" class="inp" data-auto>@foreach (var (v, t) in new[] { ("wave", "Ola"), ("ytd", "Acumulado del año"), ("m3", "Promedio móvil 3 meses"), ("m6", "Promedio móvil 6 meses"), ("m12", "Promedio móvil 12 meses") }) {<option value="@v" selected="@(v == Model.Period)">@t</option>}</select></div>

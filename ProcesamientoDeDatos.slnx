@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Platform.Contracts/Platform.Contracts.csproj" />
+    <Project Path="src/Platform.DimensionsReader/Platform.DimensionsReader.csproj" />
+    <Project Path="src/Platform.Domain/Platform.Domain.csproj" />
+    <Project Path="src/Platform.Infrastructure/Platform.Infrastructure.csproj" />
+    <Project Path="src/Platform.Jobs/Platform.Jobs.csproj" />
+    <Project Path="src/Platform.Web/Platform.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/dotnet/">
+    <Project Path="tests/dotnet/Platform.Tests/Platform.Tests.csproj" />
+  </Folder>
+</Solution>

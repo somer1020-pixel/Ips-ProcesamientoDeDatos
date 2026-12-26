@@ -1,0 +1,39 @@
+@model PlatformStore
+@{
+    ViewData["Title"] = "Administración"; ViewData["Activo"] = "admin"; ViewData["Contexto"] = "Configuración general";
+    var pending = Model.RuleSettings.Count(r => r.Status == RuleStatus.Unconfirmed); var e = Model.Rules;
+    string N(double v) => v.ToString("0.##########", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+}
+<div class="pila gap4"><h1>Administración</h1><p class="sub">Usuarios, clientes, reglas de cálculo y auditoría</p></div>
+<nav aria-label="Secciones de administración" class="fila anclas"><a href="#reglas">Reglas de cálculo</a><a href="#usuarios">Usuarios</a><a href="#auditoria">Auditoría</a><a href="#datos">Retención y respaldos</a></nav>
+<section class="card pila3" id="reglas"><div class="entre"><h2>Reglas de cálculo</h2>@Ui.Badge(pending > 0 ? "warning" : "success", pending > 0 ? $"{pending} por confirmar" : "Todas confirmadas")</div>
+<p class="muted">Una regla por confirmar se puede usar en pruebas. No se puede publicar un entregable que dependa de ella.</p>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 32%">Regla</th><th scope="col" style="width: 20%">Valor vigente</th><th scope="col" style="width: 10%">Módulo</th><th scope="col" style="width: 16%">Estado</th><th scope="col" style="width: 22%">Acción</th></tr></thead><tbody>
+@foreach (var r in Model.RuleSettings)
+{
+    <tr><th scope="row">@r.Name</th><td>@r.Value</td><td>@r.Modules</td><td>@if (r.Status == RuleStatus.Confirmed) {@Ui.Badge("success", "Confirmada")<br><span class="cap">@r.ConfirmedBy, @Format.Date(r.ConfirmedAt!.Value)</span>} else {@Ui.Badge("warning", "Por confirmar")}</td>
+    <td><form method="post" action="/administracion/reglas/@r.Key" asp-antiforgery="true" hx-boost="true">
+    @if (r.Status == RuleStatus.Confirmed) { <button class="btn quieto mini" name="accion" value="reabrir">Reabrir</button> }
+    else if (r.Editable) { <input class="inp mini" name="texto" aria-label="Definición de @r.Name" placeholder="Definición" maxlength="300" required style="width: 170px"><button class="btn sec mini" name="accion" value="definir">Registrar</button> }
+    else
+    {
+        @if (r.Key == "min_base") { <input class="inp mini" name="a" aria-label="Ocultar con menos de" value="@e.MinBase" inputmode="numeric" style="width: 88px"> }
+        @if (r.Key == "warn_base") { <input class="inp mini" name="a" aria-label="Advertir hasta" value="@(e.WarnBase - 1)" inputmode="numeric" style="width: 88px"> }
+        @if (r.Key == "weights") { <input class="inp mini" name="a" aria-label="Peso mínimo" value="@N(e.WeightMin)" inputmode="decimal" style="width: 88px"><input class="inp mini" name="b" aria-label="Peso máximo" value="@N(e.WeightMax)" inputmode="decimal" style="width: 88px"><input class="inp mini" name="c" aria-label="Convergencia" value="@N(e.Tolerance)" inputmode="decimal" style="width: 100px"> }
+        <button class="btn sec mini" name="accion" value="confirmar">Confirmar</button>
+    }
+    </form></td></tr>
+}
+</tbody></table></div></section>
+<section class="card pila3" id="usuarios"><div class="entre"><h2>Usuarios</h2><span class="cap">Las invitaciones se habilitan con Identity en la fase 1.</span></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 20%">Usuario</th><th scope="col" style="width: 16%">Rol</th><th scope="col" style="width: 26%">Alcance</th><th scope="col" style="width: 16%">Segundo factor</th><th scope="col" style="width: 22%">Último ingreso</th></tr></thead><tbody>
+@foreach (var u in PlatformStore.Users) { <tr><th scope="row">@u.Name</th><td>@u.Role</td><td>@u.Scope</td><td>@Ui.Badge("neutral", "Demostración")</td><td class="@(u.LastLogin is null ? "" : "mono")">@(u.LastLogin is { } l ? Format.DateTime(l) : "Sin ingresos")</td></tr> }
+</tbody></table></div></section>
+<div class="g2"><section class="card pila3" id="auditoria"><div class="entre"><h2>Auditoría</h2><a class="btn sec mini" href="/administracion/auditoria.csv">Exportar</a></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 26%">Fecha</th><th scope="col" style="width: 18%">Usuario</th><th scope="col" style="width: 56%">Acción</th></tr></thead><tbody>
+@foreach (var a in Model.Audit.Take(12)) { <tr><th scope="row" class="mono">@a.At.ToString("dd-MM HH:mm")</th><td>@a.User</td><td>@a.Action</td></tr> }
+</tbody></table></div></section>
+<section class="card pila3" id="datos"><h2>Retención y respaldos</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 50%">Elemento</th><th scope="col" style="width: 50%">Configuración</th></tr></thead><tbody>
+<tr><th scope="row">Datos personales</th><td>[PLAZO DE RETENCIÓN]</td></tr><tr><th scope="row">Microdatos y originales</th><td>[PLAZO DE RETENCIÓN]</td></tr><tr><th scope="row">Respaldo de SQL Server</th><td>[FRECUENCIA]</td></tr><tr><th scope="row">Respaldo de Parquet y originales</th><td>[FRECUENCIA]</td></tr><tr><th scope="row">Última prueba de restauración</th><td>Sin realizar</td></tr>
+</tbody></table></div></section></div>

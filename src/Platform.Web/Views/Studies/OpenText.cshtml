@@ -1,0 +1,47 @@
+@model OpenTextPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Preguntas abiertas"; ViewData["Activo"] = "abiertas";
+    var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}/abiertas/P14";
+    var s = Model.State;
+    int Cases(CodingStatus st) => Model.All.Where(r => r.Status == st).Sum(r => r.Group.Cases);
+    // Cada grupo cuenta personas: una respuesta con dos códigos del mismo grupo cuenta una vez.
+    int Of(Code c) => Model.All.Where(r => r.Codes.Any(n => n == c.Number || s.Codes.First(x => x.Number == n).Parent == c.Number)).Sum(r => r.Group.Cases);
+    string Names(IReadOnlyList<int> codes) => string.Join(", ", codes.Select(n => $"{n} {s.Codes.First(c => c.Number == n).Label}"));
+}
+<div class="entre"><div class="pila gap4"><h1>Preguntas abiertas</h1><p class="sub">P14 «Comentario sobre su experiencia» · @Format.Integer(Model.Data.Answered) respuestas de @Format.Integer(Model.Data.Cases) casos</p></div>
+<div class="fila"><a class="btn sec" href="@root/excel?agrupar=@Model.Mode">Exportar a Excel</a>
+<form method="post" action="@root/importar" enctype="multipart/form-data" asp-antiforgery="true"><input type="hidden" name="agrupar" value="@Model.Mode"><input id="importar" type="file" name="archivo" accept=".xlsx" data-auto class="visually-hidden" tabindex="-1" aria-label="Archivo de codificación"><button type="button" class="btn sec" data-pick="importar">Importar codificación</button></form>
+<button class="btn" form="codificar" name="accion" value="revisar">Marcar como revisada</button></div></div>
+<section class="card"><div class="fila" style="gap: 8px 24px">@Ui.Badge("neutral", $"Pendiente {Format.Integer(Cases(CodingStatus.Pending))}")@Ui.Badge("warning", $"Sugerida {Format.Integer(Cases(CodingStatus.Suggested))}")@Ui.Badge("info", $"Codificada {Format.Integer(Cases(CodingStatus.Coded))}")@Ui.Badge("success", $"Revisada {Format.Integer(Cases(CodingStatus.Reviewed))}")<span class="cap">Solo los códigos revisados se muestran en los dashboards.</span></div></section>
+<div class="cols">
+<div class="c1"><section class="card pila3"><div class="entre"><h2>Libro de códigos v@(s.CodebookVersion)</h2><button type="button" class="btn sec mini" data-open="codigo">Agregar código</button></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 75%">Código</th><th scope="col" class="n" style="width: 25%">Casos</th></tr></thead><tbody>
+@foreach (var c in s.Codes.OrderBy(c => c.Parent ?? c.Number).ThenBy(c => c.Parent is null ? 0 : c.Number)) { <tr><th scope="row"><span class="@(c.Parent is null ? "fuerte" : "sangria")">@c.Number @c.Label</span></th><td class="n">@Format.Integer(Of(c))</td></tr> }
+</tbody></table></div>
+<p class="cap">Incluye las sugerencias. Una respuesta puede tener varios códigos; cada grupo cuenta personas.</p></section></div>
+<div class="pila3 c3">
+<form class="fila fin gap16" method="get" action="@root" hx-boost="true">
+  <div class="campo" style="flex: 1 1 240px"><label for="buscar">Buscar en respuestas</label><input id="buscar" name="buscar" class="inp" value="@Model.Search"></div>
+  <div class="campo" style="flex: 0 1 220px"><label for="agrupar">Agrupar textos</label><select id="agrupar" name="agrupar" class="inp" data-auto>@foreach (var (v, t) in new[] { ("similar", "Similares, 85% o más"), ("identical", "Idénticos"), ("none", "Sin agrupar") }) {<option value="@v" selected="@(v == Model.Mode)">@t</option>}</select></div>
+  <div class="campo" style="flex: 0 1 180px"><label for="estado">Estado</label><select id="estado" name="estado" class="inp" data-auto><option value="">Todos</option>@foreach (var (v, t) in new[] { (CodingStatus.Pending, "Pendiente"), (CodingStatus.Suggested, "Sugerida"), (CodingStatus.Coded, "Codificada"), (CodingStatus.Reviewed, "Revisada") }) {<option value="@v" selected="@(v == Model.Status)">@t</option>}</select></div>
+</form>
+<form method="post" action="@root" id="codificar" asp-antiforgery="true" hx-boost="true" class="pila3"><input type="hidden" name="agrupar" value="@Model.Mode">
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 40%">Respuestas agrupadas</th><th scope="col" class="n" style="width: 8%">Casos</th><th scope="col" style="width: 26%">Código</th><th scope="col" class="n" style="width: 10%">Parecido</th><th scope="col" style="width: 16%">Estado</th></tr></thead><tbody>
+@foreach (var r in Model.Rows)
+{
+    <tr><th scope="row"><label class="chk"><input type="checkbox" name="grupos" value="@r.Group.Id"><span>@string.Join(" / ", r.Group.Texts.Take(4))</span></label></th><td class="n">@Format.Integer(r.Group.Cases)</td><td>@if (r.Codes.Count > 0) {@Names(r.Codes)} else {<span class="muted">Sin sugerencia</span>}</td><td class="n">@(r.Group.Suggested is null ? "" : r.Group.Similarity + "%")</td><td>@Ui.Coding(r.Status)</td></tr>
+}
+@if (Model.Rows.Count == 0) { <tr><td colspan="5" class="muted">Ninguna respuesta coincide con el filtro.</td></tr> }
+</tbody></table></div>
+<section class="card"><div class="entre"><div class="pila gap4"><h3>Grupos seleccionados</h3><p class="muted">Confirme el código sugerido o asigne otro a los grupos marcados.</p></div>
+<div class="fila fin"><button class="btn" name="accion" value="confirmar">Confirmar sugerencia</button>
+<div class="campo"><label for="codigos">Otro código</label><select id="codigos" name="codigos" class="inp">@foreach (var c in s.Codes) {<option value="@c.Number">@c.Number @c.Label</option>}</select></div><button class="btn sec" name="accion" value="asignar">Asignar</button></div></div></section>
+</form>
+<p class="cap">Los textos se procesan solo en este servidor. No se envían a servicios externos.</p>
+</div></div>
+<dialog id="codigo" aria-labelledby="codigo-t"><form method="post" action="@root/codigos" asp-antiforgery="true" class="pila3"><h2 id="codigo-t">Agregar código</h2>
+<div class="campo"><label for="numero">Número</label><input id="numero" name="numero" class="inp" type="number" min="1" max="999" required></div>
+<div class="campo"><label for="nombre">Nombre</label><input id="nombre" name="nombre" class="inp" maxlength="80" required></div>
+<div class="campo"><label for="grupo">Grupo</label><select id="grupo" name="grupo" class="inp"><option value="">Ninguno</option>@foreach (var c in s.Codes.Where(c => c.Parent is null)) {<option value="@c.Number">@c.Number @c.Label</option>}</select></div>
+<div class="fila"><button class="btn">Agregar</button><button type="button" class="btn sec" data-close>Cancelar</button></div></form></dialog>

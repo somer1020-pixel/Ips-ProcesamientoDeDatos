@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Entregables y publicación</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Banco Demo · Experiencia Sucursales · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="entregables" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Entregables</h1><p class="sub">Banco Demo · Experiencia Sucursales · Ola 2026-11</p></div><div class="fila"><button type="button" class="btn sec">Regenerar todos</button><a class="btn sec" href="ClienteInicio.dc.html">Ver como cliente</a></div></div><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div class="pila3" style="flex: 2 1 620px; min-width: 0">
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 48%">Entregable</th><th scope="col" class="n" style="width: 12%">Tamaño</th><th scope="col" style="width: 16%">Revisión</th><th scope="col" style="width: 24%">Acciones</th></tr></thead><tbody><tr><th scope="row"><label class="chk"><input type="checkbox" checked><span><strong style="font-weight: 600">Tablas en Excel</strong><br><span class="cap">64 tablas en 9 hojas, con índice</span></span></label></th><td class="n">2,1 MB</td><td><span class="b success">Aprobado</span></td><td><div class="fila"><button type="button" class="btn sec mini">Abrir</button><button type="button" class="btn quieto mini">Regenerar</button></div></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox" checked><span><strong style="font-weight: 600">Base procesada en SPSS</strong><br><span class="cap">1.204 casos, 214 variables</span></span></label></th><td class="n">6,8 MB</td><td><span class="b success">Aprobado</span></td><td><div class="fila"><button type="button" class="btn sec mini">Abrir</button><button type="button" class="btn quieto mini">Regenerar</button></div></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox" checked><span><strong style="font-weight: 600">Base cliente en Excel</strong><br><span class="cap">1.204 filas, 96 columnas, sin datos personales</span></span></label></th><td class="n">3,4 MB</td><td><span class="b success">Aprobado</span></td><td><div class="fila"><button type="button" class="btn sec mini">Abrir</button><button type="button" class="btn quieto mini">Regenerar</button></div></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox" checked><span><strong style="font-weight: 600">Dashboard HTML</strong><br><span class="cap">Versión en línea y un archivo sin internet</span></span></label></th><td class="n">4,0 MB</td><td><span class="b info">En revisión</span></td><td><div class="fila"><button type="button" class="btn sec mini">Abrir</button><button type="button" class="btn quieto mini">Regenerar</button></div></td></tr>
+<tr><th scope="row"><label class="chk"><input type="checkbox"><span><strong style="font-weight: 600">Presentación PowerPoint</strong><br><span class="cap">22 láminas, 6 textos automáticos por revisar</span></span></label></th><td class="n">5,2 MB</td><td><span class="b neutral">Borrador</span></td><td><div class="fila"><button type="button" class="btn sec mini">Abrir</button><button type="button" class="btn quieto mini">Regenerar</button></div></td></tr>
+</tbody></table></div>
+<section class="card pila3"><div class="entre"><h2>Mismo valor en todas las salidas</h2><span class="b success">96 de 96 indicadores</span></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 25%">Indicador</th><th scope="col" class="n" style="width: 14%">Excel</th><th scope="col" class="n" style="width: 14%">SPSS</th><th scope="col" class="n" style="width: 14%">HTML</th><th scope="col" class="n" style="width: 15%">PowerPoint</th><th scope="col" style="width: 18%">Resultado</th></tr></thead><tbody><tr><th scope="row">NPS</th><td class="n">37,0</td><td class="n">37,0</td><td class="n">37,0</td><td class="n">37,0</td><td><span class="b success">Coincide</span></td></tr>
+<tr><th scope="row">Top 2 Box</th><td class="n">60,8%</td><td class="n">60,8%</td><td class="n">60,8%</td><td class="n">60,8%</td><td><span class="b success">Coincide</span></td></tr>
+<tr><th scope="row">Satisfacción neta</th><td class="n">41,1</td><td class="n">41,1</td><td class="n">41,1</td><td class="n">41,1</td><td><span class="b success">Coincide</span></td></tr>
+</tbody></table></div>
+<p class="cap">Si un valor difiere en cualquier salida, la publicación se bloquea.</p></section>
+<section class="card pila3"><div class="entre"><h2>Base cliente en Excel</h2><button type="button" class="btn sec mini">Elegir variables</button></div>
+<p>96 de 186 variables seleccionadas. NOMBRE, TELEFONO y EMAIL quedan fuera por defecto.</p>
+<p class="muted">Tres encabezados repetidos llevan el código de la pregunta: «Otro, especifique (P7)», «Otro, especifique (P11)» y «Otro, especifique (P22)». Incluye la hoja Diccionario. Cabe en una hoja: 1.204 filas y 96 columnas.</p></section>
+</div>
+<div class="pila3" style="flex: 1 1 340px">
+<section class="card pila3"><h2>Publicar para Banco Demo</h2>
+<p>4 entregables seleccionados. 3 usuarios del cliente los podrán ver y descargar.</p>
+<div class="aviso warning"><strong>Falta aprobar el dashboard HTML.</strong><span>También faltan 2 reglas por confirmar: Top 2 Box y base mínima. Solo se publica lo aprobado.</span></div>
+<div class="pila" style="gap: 0"><label class="chk"><input type="checkbox" checked>Permitir descargar la base cliente</label><label class="chk"><input type="checkbox" checked>Mostrar verbatims autorizados</label><label class="chk"><input type="checkbox">Avisar por correo al publicar</label></div>
+<div class="campo" style="min-width: 0"><label for="c31">Los enlaces de descarga vencen en</label><select id="c31" class="inp"><option>24 horas</option><option>1 hora</option><option>7 días</option></select></div>
+<div class="fila"><button type="button" class="btn" disabled>Publicar</button><button type="button" class="btn peligro">Despublicar ola 2026-10</button></div></section>
+<section class="card pila3"><h2>Cómo reproducir estos resultados</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 38%">Elemento</th><th scope="col" style="width: 62%">Versión</th></tr></thead><tbody><tr><th scope="row">Datos</th><td class="mono">v2 · 9f2c…a71e</td></tr>
+<tr><th scope="row">Mapeo</th><td class="mono">v5</td></tr>
+<tr><th scope="row">Peso</th><td class="mono">rim_v3</td></tr>
+<tr><th scope="row">Plan de tablas</th><td class="mono">v3</td></tr>
+<tr><th scope="row">Código</th><td class="mono">motor 0.4.0 · 3be71d2</td></tr>
+<tr><th scope="row">Generado</th><td>25-12-2026 21:20</td></tr>
+</tbody></table></div></section>
+</div></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1036}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+@model FilterBar
+@if (Model.Blockers.Count > 0)
+{
+    <div class="aviso warning"><strong>La ola @Format.Wave(Model.LastWave) todavía no se puede calcular.</strong><span>Falta @string.Join(" y ", Model.Blockers). Se muestra la última ola disponible.</span></div>
+}

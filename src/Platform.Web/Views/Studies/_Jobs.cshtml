@@ -1,0 +1,26 @@
+@model IReadOnlyList<JobRecord>
+@{ Layout = null; var active = Model.Any(j => j.Active); }
+<div id="trabajos" class="pila3" hx-get="/trabajos" hx-trigger="@(active ? "every 3s" : "none")" hx-swap="outerHTML" hx-target="#trabajos" hx-select="unset" hx-select-oob="unset">
+@if (Model.Count == 0) { <p class="muted">No hay trabajos. Procese un plan de tablas para ver su avance aquí.</p> }
+@for (var i = 0; i < Model.Count; i++)
+{
+    var j = Model[i];
+    <div class="pila @(i > 0 ? "corte" : "")">
+      <div class="entre"><h3>@j.Title</h3>
+      <div class="fila">
+        @switch (j.State)
+        {
+            case JobState.Failed: @Ui.Badge("danger", "Con error") break;
+            case JobState.Cancelled: @Ui.Badge("neutral", "Cancelado") break;
+            case JobState.Done: @Ui.Badge("success", "Terminado") break;
+        }
+        @if (j.State == JobState.Done) { <a class="btn sec mini" href="/trabajos/@j.Id/resultado">Descargar</a> }
+        @if (j.Active) { <form method="post" action="/trabajos/@j.Id/cancelar" hx-post="/trabajos/@j.Id/cancelar" asp-antiforgery="true"><button class="btn quieto mini">Cancelar</button></form> }
+        @if (j.State is JobState.Failed or JobState.Cancelled) { <form method="post" action="/trabajos/@j.Id/reintentar" hx-post="/trabajos/@j.Id/reintentar" asp-antiforgery="true"><button class="btn sec mini">Reintentar</button></form> }
+      </div></div>
+      @if (j.Active) { <div class="barra" role="img" aria-label="Avance @j.Percent por ciento"><i style="width: @j.Percent%"></i></div> }
+      <p class="cap">@(j.State == JobState.Failed ? $"Falló en el intento {j.Attempt} de 3: {j.Error}" : j.State == JobState.Queued ? "En cola" : $"{j.Percent}% · {j.Done} de {j.Total} tablas · iniciado {j.CreatedAt:HH:mm}")</p>
+      <details class="cap"><summary>Ver registro</summary><pre class="registro">@string.Join("\n", j.Log)</pre></details>
+    </div>
+}
+</div>

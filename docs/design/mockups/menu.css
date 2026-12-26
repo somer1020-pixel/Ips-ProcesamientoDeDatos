@@ -1,0 +1,16 @@
+/* Menú lateral interno: Views/Shared/_Menu.cshtml. Bajo 992 px pasa a píldoras. */
+.menu{display:flex;flex-direction:column;gap:2px;padding:16px 10px;background:var(--surface-200);font-family:var(--font-sans)}
+.menu p{margin:0;padding:14px 10px 6px;font-size:12px;line-height:16px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--ink-muted)}
+.menu a,.app .menu a{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;white-space:nowrap;color:var(--ink);text-decoration:none;font-size:14px;line-height:21px}
+.menu svg{flex:none;color:var(--ink-muted)}
+.menu a:hover{background:var(--neutral-50)}
+.menu a[data-activo=si]{background:var(--teal-50);font-weight:600;box-shadow:inset 3px 0 0 var(--teal)}
+.menu a[data-activo=si] svg{color:var(--teal-text)}
+.menu a:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.menu .cnt{margin-left:auto;padding:0 7px;border-radius:999px;background:var(--danger-50);color:var(--danger);font-size:12px;line-height:18px;font-weight:600}
+@media (max-width:991px){
+  .lado .menu{flex-direction:row;gap:6px;overflow-x:auto;padding:10px 16px}
+  .lado .menu p,.lado .menu svg,.lado .menu .cnt{display:none}
+  .lado .menu a,.app .lado .menu a{white-space:nowrap;padding:5px 12px;border:1px solid var(--border);border-radius:999px;font-size:13px}
+  .lado .menu a[data-activo=si]{border-color:var(--teal);box-shadow:none}
+}

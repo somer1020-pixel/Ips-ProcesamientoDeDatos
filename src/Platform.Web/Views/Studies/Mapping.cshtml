@@ -1,0 +1,53 @@
+@model MappingPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Mapeo de variables"; ViewData["Activo"] = "mapeo";
+    var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}";
+    var all = Model.State.Mapping;
+    int Count(MappingStatus s) => all.Count(m => m.Status == s);
+    var sel = Model.Selected;
+    string Pick(string name) => $"{root}/mapeo?variable={Uri.EscapeDataString(name)}&estado={Model.Status}&buscar={Uri.EscapeDataString(Model.Search)}";
+    var numeric = sel?.Scale is not null;
+}
+<div class="entre"><div class="pila gap4"><h1>Mapeo de variables</h1><p class="sub">@all.Count variables: @Count(MappingStatus.Approved) aprobadas, @Count(MappingStatus.Suggested) sugeridas, @Count(MappingStatus.Rejected) rechazadas y @Count(MappingStatus.Unmapped) sin concepto. Ningún indicador de la ola se calcula con sugerencias sin revisar.</p></div>
+<div class="fila">@Ui.Badge("neutral", $"Versión v{Model.State.MappingVersion}")
+@if (Count(MappingStatus.Suggested) == 0) { <a class="btn" href="@root/cambios">Continuar</a> }</div></div>
+<div class="fila fin gap16">
+<form class="fila fin gap16" method="get" action="@root/mapeo" hx-boost="true" style="flex: 3 1 420px">
+  <div class="campo" style="flex: 1 1 240px"><label for="buscar">Buscar variable</label><input id="buscar" name="buscar" class="inp" value="@Model.Search"></div>
+  <div class="campo" style="flex: 0 1 200px"><label for="estado">Estado</label><select id="estado" name="estado" class="inp" data-auto>
+    <option value="">Todas</option>
+    @foreach (var (value, text) in new[] { (MappingStatus.Suggested, "Sugeridas"), (MappingStatus.Approved, "Aprobadas"), (MappingStatus.Rejected, "Rechazadas"), (MappingStatus.Unmapped, "Sin concepto") }) { <option value="@value" selected="@(Model.Status == value)">@text (@Count(value))</option> }
+  </select></div>
+</form>
+<form method="post" action="@root/mapeo/aprobar-sugeridas" asp-antiforgery="true" hx-boost="true" data-confirm="Se aprobarán todas las sugerencias con 90% o más y quedará registrado su nombre. ¿Continuar?"><button class="btn sec">Aprobar sugeridas desde 90%</button></form>
+</div>
+<div class="cols">
+<div class="c3"><div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 13%">Variable</th><th scope="col" style="width: 31%">Etiqueta</th><th scope="col" style="width: 25%">Concepto</th><th scope="col" style="width: 15%">Confianza</th><th scope="col" style="width: 16%">Estado</th></tr></thead><tbody>
+@foreach (var m in Model.Rows)
+{
+    var c = m == sel ? "sel" : "";
+    <tr><th scope="row" class="mono @c"><a href="@Pick(m.Name)" hx-get="@Pick(m.Name)" hx-push-url="true" aria-current="@(m == sel ? "true" : null)">@m.Name</a></th><td class="@c">@m.Label</td><td class="@(m.Concept is null ? "" : "mono") @c">@(m.Concept ?? "Propia del cliente")</td>
+    <td class="@c">@if (m.Concept is not null) {<div class="fila junta"><span class="barra mini-barra"><i style="width: @m.Confidence%"></i></span><span>@m.Confidence%</span></div>}</td><td class="@c">@Ui.Mapping(m.Status)</td></tr>
+}
+@if (Model.Rows.Count == 0) { <tr><td colspan="5" class="muted">Ninguna variable coincide con el filtro.</td></tr> }
+</tbody></table></div></div>
+@if (sel is not null)
+{
+<div class="c1"><form class="card pila3" method="post" action="@root/mapeo/@Uri.EscapeDataString(sel.Name)" asp-antiforgery="true" hx-boost="true">
+  <input type="hidden" name="estado" value="@Model.Status"><input type="hidden" name="buscar" value="@Model.Search">
+  <div class="pila gap4"><span class="mono">@sel.Name</span><h2>@sel.Label</h2><p class="muted">@(sel.Concept is null ? "Sin un concepto parecido. Puede asignar uno o dejarla como variable propia." : $"Sugerida por parecido de etiqueta: {sel.Confidence}%.")</p></div>
+  <div class="campo"><label for="concepto">Concepto</label><select id="concepto" name="concepto" class="inp"><option value="">Variable propia del cliente</option>@foreach (var (key, name) in Model.State.Concepts) {<option value="@key" selected="@(key == sel.Concept)">@key · @name</option>}</select></div>
+  @if (numeric)
+  {
+  <div class="fila fin"><div class="campo f1"><label for="escala">Escala</label><input id="escala" name="escala" class="inp" value="@sel.Scale" readonly></div>
+  <div class="campo f1"><label for="direccion">Dirección</label><select id="direccion" name="direccion" class="inp">@foreach (var o in new[] { "Valor alto = más favorable", "Valor bajo = más favorable" }) {<option selected="@(o == sel.Direction)">@o</option>}</select></div></div>
+  <div class="pila"><span class="lab">Códigos especiales</span><div class="scroll"><table class="t densa"><thead><tr><th scope="col">Estado</th><th scope="col">Se trata como</th></tr></thead><tbody><tr><th scope="row">No sabe o no responde</th><td>Perdido</td></tr><tr><th scope="row">No aplica</th><td>Fuera de base</td></tr></tbody></table></div></div>
+  }
+  <div class="campo"><label for="filtro">Filtro</label><input id="filtro" name="filtro" class="inp" maxlength="200" value="@sel.Filter" placeholder="Sin filtro"></div>
+  <div class="campo"><label for="base">Base</label><select id="base" name="base" class="inp">@foreach (var o in new[] { "Casos que pasan el filtro", "Total de la ola" }) {<option selected="@(o == sel.Base)">@o</option>}</select></div>
+  <p class="cap">Dirección, filtro y base quedan registrados. El motor los aplica desde la fase 1.</p>
+  <div class="fila"><button class="btn" name="decision" value="aprobar">Aprobar asociación</button><button class="btn sec" name="decision" value="rechazar">Rechazar</button></div>
+</form></div>
+}
+</div>

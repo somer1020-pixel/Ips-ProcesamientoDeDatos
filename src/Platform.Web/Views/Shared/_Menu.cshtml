@@ -1,0 +1,41 @@
+@inject Shell Shell
+@{
+    var active = ViewData["Activo"] as string;
+    var any = Shell.Current();
+    var cex = Shell.Current(StudyModule.CEX);
+    var bht = Shell.Current(StudyModule.BHT);
+    string WavePath(Study s, string page) => $"/estudios/{s.Id}/olas/{Format.Wave(s == Shell.Study && Shell.Wave is not null ? Shell.Wave : s.LastWave!)}/{page}";
+    void Item(string key, string text, string url, int count = 0, string what = "")
+    {
+        <a href="@url" data-activo="@(active == key ? "si" : "no")" aria-current="@(active == key ? "page" : null)">@Ui.Icon(key)<span>@text</span>@if (count > 0) {<span class="cnt" title="@count @what">@count</span>}</a>
+    }
+}
+<nav class="menu" aria-label="Principal" id="menu">
+  @{ Item("estudios", "Estudios", "/estudios"); }
+  @if (Shell.CanProcess && any is not null)
+  {
+    <p>Procesamiento</p>
+    Item("carga", "Carga y validación", WavePath(any, "carga"));
+    Item("mapeo", "Mapeo de variables", WavePath(any, "mapeo"), Shell.PendingMappings, "por aprobar");
+    Item("cambios", "Cambios entre olas", WavePath(bht ?? any, "cambios"), Shell.PendingChanges, "sin resolver");
+    Item("ponderacion", "Ponderación", WavePath(any, "ponderacion"));
+    if (cex is not null) { Item("abiertas", "Preguntas abiertas", WavePath(cex, "abiertas/P14")); }
+  }
+  @if (any is not null)
+  {
+    <p>Análisis</p>
+    Item("tablas", "Tablas de banner", $"/estudios/{any.Id}/tablas/estandar");
+    if (cex is not null)
+    {
+        Item("drivers", "Drivers y multivariado", $"/estudios/{cex.Id}/drivers");
+        Item("cex", "Dashboard CEX", $"/estudios/{cex.Id}/cex");
+    }
+    if (bht is not null) { Item("bht", "Dashboard BHT", $"/estudios/{bht.Id}/bht"); }
+  }
+  @if (Shell.CanDeliver && any is not null)
+  {
+    <p>Entrega</p>
+    Item("entregables", "Entregables", WavePath(any, "entregables"), Shell.PendingReviews, "por revisar");
+  }
+  @if (Shell.IsAdmin) { Item("admin", "Administración", "/administracion"); }
+</nav>

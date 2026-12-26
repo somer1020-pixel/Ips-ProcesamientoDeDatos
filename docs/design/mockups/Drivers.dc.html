@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Drivers y multivariado</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Banco Demo · Experiencia Sucursales · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="drivers" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Drivers y multivariado</h1><p class="sub">Qué atributos se asocian con la satisfacción general</p></div><div class="fila"><button type="button" class="btn sec">Guardar análisis</button><button type="button" class="btn">Agregar a entregables</button></div></div><div class="aviso info"><span><strong>Estos resultados muestran asociación, no causa.</strong> No prueban que mejorar un atributo suba la satisfacción.</span></div><div class="fila" style="align-items: flex-end; gap: 16px"><div class="campo" style="flex: 0 1 260px"><label for="c21">Variable dependiente</label><select id="c21" class="inp"><option>cex.satisfaction_overall</option></select></div><div class="seg" role="group" aria-label="Método"><button type="button" aria-pressed="false">Correlación</button><button type="button" aria-pressed="false">Regresión</button><button type="button" aria-pressed="true">Shapley</button><button type="button" aria-pressed="false">Johnson</button></div><div class="campo" style="flex: 0 1 220px"><label for="c22">Perdidos</label><select id="c22" class="inp"><option>Excluir caso completo</option><option>Imputar media</option></select></div><button type="button" class="btn sec">Calcular</button></div><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 16px">
+<section class="card pila3"><h2>Importancia y desempeño</h2>
+<svg viewBox="0 0 620 400" width="100%" role="img" aria-label="Importancia y desempeño por atributo" style="display: block; font-family: 'IBM Plex Sans', system-ui, sans-serif"><rect x="52" y="16" width="223.5" height="181.3" fill="var(--warning-50)"></rect><text x="52.0" y="376" font-size="12" text-anchor="middle" fill="var(--ink-muted)">30%</text><text x="234.7" y="376" font-size="12" text-anchor="middle" fill="var(--ink-muted)">50%</text><text x="417.3" y="376" font-size="12" text-anchor="middle" fill="var(--ink-muted)">70%</text><text x="600.0" y="376" font-size="12" text-anchor="middle" fill="var(--ink-muted)">90%</text><text x="44" y="292.0" font-size="12" text-anchor="end" fill="var(--ink-muted)">10%</text><text x="44" y="156.0" font-size="12" text-anchor="end" fill="var(--ink-muted)">20%</text><text x="44" y="20.0" font-size="12" text-anchor="end" fill="var(--ink-muted)">30%</text><line x1="52" x2="600" y1="197.3" y2="197.3" stroke="var(--ink-muted)" stroke-dasharray="4 4"></line><line x1="275.5" x2="275.5" y1="16" y2="356" stroke="var(--ink-muted)" stroke-dasharray="4 4"></line><line x1="52" x2="600" y1="356" y2="356" stroke="var(--ink-muted)"></line><text x="60" y="34" font-size="13" font-weight="600" fill="var(--ink-muted)" text-anchor="start">Priorizar</text><text x="592" y="34" font-size="13" font-weight="600" fill="var(--ink-muted)" text-anchor="end">Mantener</text><text x="60" y="346" font-size="13" font-weight="600" fill="var(--ink-muted)" text-anchor="start">Observar</text><text x="592" y="346" font-size="13" font-weight="600" fill="var(--ink-muted)" text-anchor="end">Conservar</text><circle cx="108.6" cy="85.9" r="6" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Tiempo de espera: importancia 24,9%, desempeño 36,2%</title></circle><text x="119.6" y="89.9" font-size="13" fill="var(--ink)" text-anchor="start">Tiempo de espera</text><circle cx="440.9" cy="227.4" r="6" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Amabilidad del personal: importancia 14,5%, desempeño 72,6%</title></circle><text x="451.9" y="231.4" font-size="13" fill="var(--ink)" text-anchor="start">Amabilidad</text><circle cx="332.3" cy="242.7" r="6" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Claridad de la información: importancia 13,3%, desempeño 60,7%</title></circle><text x="343.3" y="246.7" font-size="13" fill="var(--ink)" text-anchor="start">Claridad</text><circle cx="240.0" cy="111.8" r="6" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Resolución en primera visita: importancia 23,0%, desempeño 50,6%</title></circle><text x="229.0" y="115.8" font-size="13" fill="var(--ink)" text-anchor="end">Resolución</text><circle cx="378.9" cy="293.5" r="6" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Comodidad de la sucursal: importancia 9,6%, desempeño 65,8%</title></circle><text x="389.9" y="297.5" font-size="13" fill="var(--ink)" text-anchor="start">Comodidad</text><circle cx="152.1" cy="222.7" r="6" fill="var(--serie-1)" stroke="var(--surface-200)" stroke-width="2"><title>Disponibilidad de cajas: importancia 14,8%, desempeño 41,0%</title></circle><text x="163.1" y="226.7" font-size="13" fill="var(--ink)" text-anchor="start">Cajas</text><text x="326.0" y="396" font-size="12" text-anchor="middle" fill="var(--ink-muted)">Desempeño, Top 2 Box</text></svg>
+<p class="cap">Las líneas de corte son los promedios de los atributos. Eje vertical: importancia Shapley, porcentaje del R² explicado.</p></section>
+<section class="card pila3"><h2>Importancia por método</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 38%">Atributo</th><th scope="col" class="n" style="width: 15%">Shapley</th><th scope="col" class="n" style="width: 15%">Johnson</th><th scope="col" class="n" style="width: 17%">Correlación</th><th scope="col" class="n" style="width: 15%">VIF</th></tr></thead><tbody><tr><th scope="row">Tiempo de espera</th><td class="n">24,9%</td><td class="n">24,8%</td><td class="n">0,63</td><td class="n">1,54</td></tr>
+<tr><th scope="row">Resolución en primera visita</th><td class="n">23,0%</td><td class="n">23,0%</td><td class="n">0,61</td><td class="n">1,52</td></tr>
+<tr><th scope="row">Disponibilidad de cajas</th><td class="n">14,8%</td><td class="n">14,7%</td><td class="n">0,55</td><td class="n">1,55</td></tr>
+<tr><th scope="row">Amabilidad del personal</th><td class="n">14,5%</td><td class="n">14,8%</td><td class="n">0,53</td><td class="n">1,42</td></tr>
+<tr><th scope="row">Claridad de la información</th><td class="n">13,3%</td><td class="n">13,2%</td><td class="n">0,53</td><td class="n">1,56</td></tr>
+<tr><th scope="row">Comodidad de la sucursal</th><td class="n">9,6%</td><td class="n">9,5%</td><td class="n">0,48</td><td class="n">1,49</td></tr>
+</tbody></table></div>
+<h3>Diagnóstico</h3>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 62%">Medida</th><th scope="col" class="n" style="width: 38%">Valor</th></tr></thead><tbody><tr><th scope="row">Casos usados</th><td class="n">1.204 de 1.204</td></tr>
+<tr><th scope="row">Casos excluidos por perdidos</th><td class="n">0</td></tr>
+<tr><th scope="row">R² del modelo</th><td class="n">0,617</td></tr>
+<tr><th scope="row">Colinealidad, VIF máximo</th><td class="n">1,56</td></tr>
+<tr><th scope="row">Ponderación</th><td class="n">Sin ponderar</td></tr>
+</tbody></table></div></section>
+</div>
+<h2>Análisis multivariado</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 16px">
+<section class="card pila3"><div class="entre"><h2>Clúster, k-medias</h2><button type="button" class="btn sec mini">Guardar segmento como variable</button></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 22%">Segmento</th><th scope="col" class="n" style="width: 16%">Tamaño</th><th scope="col" class="n" style="width: 15%">Espera</th><th scope="col" class="n" style="width: 17%">Resolución</th><th scope="col" class="n" style="width: 16%">Amabilidad</th><th scope="col" class="n" style="width: 14%">NPS</th></tr></thead><tbody><tr><th scope="row">Segmento 1</th><td class="n">45,5%</td><td class="n">64%</td><td class="n">80%</td><td class="n">94%</td><td class="n">77</td></tr>
+<tr><th scope="row">Segmento 2</th><td class="n">40,3%</td><td class="n">17%</td><td class="n">32%</td><td class="n">65%</td><td class="n">20</td></tr>
+<tr><th scope="row">Segmento 3</th><td class="n">14,1%</td><td class="n">1%</td><td class="n">11%</td><td class="n">25%</td><td class="n">−43</td></tr>
+</tbody></table></div>
+<p class="muted">Silueta por número de grupos: 2 grupos 0,33, 3 grupos 0,23, 4 grupos 0,17, 5 grupos 0,17. Semilla fija 20261225.</p></section>
+<section class="card pila3"><div class="entre"><h2>Factorial, componentes principales</h2><button type="button" class="btn sec mini">Guardar factores como variables</button></div>
+<div class="pila"><div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 60px; gap: 12px; align-items: center" title="Componente 1: 52,2%"><span>Componente 1</span><span style="display: block; height: 16px; width: 52.2%; background: var(--serie-1); border-radius: 0 4px 4px 0"></span><strong style="font-weight: 600; text-align: right; font-variant-numeric: tabular-nums">52,2%</strong></div><div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 60px; gap: 12px; align-items: center" title="Componente 2: 10,6%"><span>Componente 2</span><span style="display: block; height: 16px; width: 10.6%; background: var(--serie-1); border-radius: 0 4px 4px 0"></span><strong style="font-weight: 600; text-align: right; font-variant-numeric: tabular-nums">10,6%</strong></div><div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 60px; gap: 12px; align-items: center" title="Componente 3: 10,1%"><span>Componente 3</span><span style="display: block; height: 16px; width: 10.1%; background: var(--serie-1); border-radius: 0 4px 4px 0"></span><strong style="font-weight: 600; text-align: right; font-variant-numeric: tabular-nums">10,1%</strong></div><div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 60px; gap: 12px; align-items: center" title="Componente 4: 9,5%"><span>Componente 4</span><span style="display: block; height: 16px; width: 9.5%; background: var(--serie-1); border-radius: 0 4px 4px 0"></span><strong style="font-weight: 600; text-align: right; font-variant-numeric: tabular-nums">9,5%</strong></div></div>
+<p class="muted">Varianza explicada por componente. Solo el primero tiene un autovalor sobre 1 (3,13). Correspondencias está disponible para tablas de marca por atributo.</p></section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1396}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

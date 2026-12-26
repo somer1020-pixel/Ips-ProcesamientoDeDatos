@@ -1,0 +1,28 @@
+# Datos: nunca se versionan. Solo se admiten archivos sintéticos en tests/fixtures/synthetic/
+*.sav
+*.zsav
+*.mdd
+*.ddf
+*.dzf
+*.parquet
+*.xlsx
+*.pptx
+!tests/fixtures/synthetic/**
+
+# Compilación y ejecución
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+App_Data/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+node_modules/
+test-results/
+playwright-report/
+appsettings.Production.json
+.env

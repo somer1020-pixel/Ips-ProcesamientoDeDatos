@@ -1,0 +1,11 @@
+@model List<AttributeScore>
+<div class="pila">
+@foreach (var a in Model)
+{
+    <div class="barra-fila" title="@a.Name">
+        <span>@a.Name</span>
+        <span>@if (!a.Suppressed) {<i style="width: @a.Top.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"></i>}</span>
+        <strong>@(a.Suppressed ? "*" : Format.Percent(a.Top))</strong>
+    </div>
+}
+</div>

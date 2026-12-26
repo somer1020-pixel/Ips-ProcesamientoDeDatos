@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Dashboard del cliente</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="BarraCliente" usuario="M. Soto · Banco Demo" hint-size="100%,56px"></dc-import>
+<main class="main" style="flex: none; width: 100%; max-width: 1240px; margin: 0 auto">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Experiencia Sucursales</h1><p class="sub">Dashboard de la ola 2026-11</p></div><div class="fila"><a class="btn sec" href="ClienteInicio.dc.html">Descargar archivos</a></div></div><div class="card fila" style="gap: 16px 32px"><div class="pila" style="gap: 4px"><span class="lab">Canal</span><div class="fila" role="group" aria-label="Canal"><sc-for list="{{canales}}" as="o" hint-placeholder-count="4"><button type="button" class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.t}}</button></sc-for></div></div><div class="pila" style="gap: 4px"><span class="lab">Zona</span><div class="fila" role="group" aria-label="Zona"><sc-for list="{{zonas}}" as="o" hint-placeholder-count="4"><button type="button" class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.t}}</button></sc-for></div></div></div><sc-if value="{{ visible }}" hint-placeholder-val="{{ true }}"><div class="pila3">
+<div class="fila"><span>Base: <strong style="font-weight: 600">{{n}} casos</strong></span><sc-if value="{{ baja }}" hint-placeholder-val="{{ false }}"><span class="b warning">Base entre 30 y 49, interprete con cautela</span></sc-if></div><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px"><div class="card kpi-card"><span class="kick">NPS</span><span class="kpi">{{nps}}</span></div>
+<div class="card kpi-card"><span class="kick">CSAT, Top 2 Box</span><span class="kpi">{{t2}}</span></div>
+<div class="card kpi-card"><span class="kick">Satisfacción neta</span><span class="kpi">{{net}}</span></div>
+<div class="card kpi-card"><span class="kick">CES, favorable</span><span class="kpi">{{ces}}</span></div></div><section class="card pila3"><h2>Satisfacción por atributo</h2>
+<div class="pila"><sc-for list="{{ atributos }}" as="x" hint-placeholder-count="6"><div style="display: grid; grid-template-columns: minmax(120px, 215px) minmax(0, 1fr) 60px; gap: 12px; align-items: center"><span>{{x.n}}</span><span style="display: block; height: 16px; width: {{x.w}}; background: var(--serie-1); border-radius: 0 4px 4px 0"></span><strong style="font-weight: 600; text-align: right">{{x.t}}</strong></div></sc-for></div>
+<p class="cap">Top 2 Box, escala 1 a 7. Orden fijo del total de la ola.</p></section></div></sc-if>
+<sc-if value="{{ oculto }}" hint-placeholder-val="{{ false }}"><section class="card pila3" style="padding: 48px 24px; align-items: center; text-align: center"><h2>Muy pocos casos para mostrar este resultado</h2><p class="muted" style="max-width: 520px">La combinación elegida tiene menos de 30 casos. Quite un filtro para ver el resultado.</p><button type="button" class="btn sec" onClick="{{ quitar }}">Quitar filtros</button></section></sc-if><p class="cap">Datos ponderados. Bases sin ponderar. Encuestas de noviembre de 2026. Resultados con menos de 30 casos no se muestran.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+state = { c: 'Todos', z: 'Todas' };
+renderVals() {
+const D = {"Todos|Todas": {"n": 1204, "nps": "37,0", "t2": "60,8%", "net": "41,1", "ces": "61,1%", "a": [36.2, 72.6, 60.7, 50.6, 65.8, 41.0]}, "Todos|Metropolitana": {"n": 639, "nps": "38,6", "t2": "60,9%", "net": "40,8", "ces": "59,5%", "a": [37.0, 74.3, 60.9, 52.9, 65.5, 42.8]}, "Todos|Norte": {"n": 326, "nps": "31,3", "t2": "59,6%", "net": "39,3", "ces": "61,4%", "a": [37.6, 72.0, 58.3, 46.2, 65.6, 40.7]}, "Todos|Sur": {"n": 239, "nps": "41,7", "t2": "62,0%", "net": "43,8", "ces": "63,0%", "a": [33.2, 70.7, 63.4, 52.6, 66.6, 38.4]}, "Caja|Todas": {"n": 569, "nps": "27,0", "t2": "55,4%", "net": "30,8", "ces": "56,0%", "a": [30.4, 68.7, 53.9, 47.8, 61.0, 35.3]}, "Caja|Metropolitana": {"n": 294, "nps": "28,1", "t2": "55,2%", "net": "31,7", "ces": "54,6%", "a": [31.7, 70.3, 55.4, 49.7, 60.3, 37.3]}, "Caja|Norte": {"n": 164, "nps": "18,5", "t2": "54,3%", "net": "26,4", "ces": "55,3%", "a": [31.0, 66.0, 51.6, 42.3, 61.0, 35.2]}, "Caja|Sur": {"n": 111, "nps": "36,8", "t2": "57,2%", "net": "35,2", "ces": "59,0%", "a": [27.8, 70.1, 54.6, 52.4, 62.2, 32.5]}, "Ejecutivo|Todas": {"n": 570, "nps": "47,6", "t2": "66,8%", "net": "52,3", "ces": "66,1%", "a": [42.7, 76.2, 66.8, 52.4, 70.5, 47.1]}, "Ejecutivo|Metropolitana": {"n": 313, "nps": "47,5", "t2": "66,4%", "net": "49,7", "ces": "64,0%", "a": [41.8, 78.5, 65.8, 54.9, 70.3, 48.1]}, "Ejecutivo|Norte": {"n": 145, "nps": "48,1", "t2": "66,3%", "net": "54,3", "ces": "68,6%", "a": [45.5, 78.2, 64.4, 48.8, 70.7, 48.6]}, "Ejecutivo|Sur": {"n": 112, "nps": "47,0", "t2": "68,1%", "net": "54,3", "ces": "66,6%", "a": [40.6, 70.1, 71.5, 52.8, 70.4, 43.3]}, "Autoservicio|Todas": {"n": 41, "nps": "22,9", "t2": "49,5%", "net": "24,3", "ces": "54,9%", "a": [35.4, 75.1, 73.2, 59.4, 67.3, 37.0]}, "Autoservicio|Metropolitana": null, "Autoservicio|Norte": null, "Autoservicio|Sur": null, "App|Todas": null, "App|Metropolitana": null, "App|Norte": null, "App|Sur": null};
+const N = ["Tiempo de espera", "Amabilidad del personal", "Claridad de la información", "Resolución en primera visita", "Comodidad de la sucursal", "Disponibilidad de cajas"];
+const { c, z } = this.state;
+const d = D[c + '|' + z];
+const mk = (xs, k) => xs.map((t) => ({ t, on: this.state[k] === t ? 'true' : 'false', cls: this.state[k] === t ? 'chip on' : 'chip', pick: () => this.setState({ [k]: t }) }));
+const orden = [1, 4, 2, 3, 5, 0];
+return { canales: mk(['Todos','Caja','Ejecutivo','Autoservicio','App'], 'c'), zonas: mk(['Todas','Metropolitana','Norte','Sur'], 'z'),
+visible: !!d, oculto: !d, baja: !!d && d.n < 50, n: d ? d.n.toLocaleString('de-DE') : '', nps: d ? d.nps : '', t2: d ? d.t2 : '', net: d ? d.net : '', ces: d ? d.ces : '',
+atributos: d ? orden.map((i) => ({ n: N[i], w: d.a[i] + '%', t: d.a[i].toFixed(1).replace('.', ',') + '%' })) : [],
+quitar: () => this.setState({ c: 'Todos', z: 'Todas' }) };
+}
+}
+</script>
+</body>
+</html>

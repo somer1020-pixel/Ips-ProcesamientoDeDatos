@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Confirmar con la instalación de Dimensions: -p:PlatformTarget=x86 o x64 -->
+    <PlatformTarget Condition="'$(PlatformTarget)' == ''">AnyCPU</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Parquet.Net" Version="6.1.0" />
+    <PackageReference Include="System.Data.OleDb" Version="10.0.16" />
+    <ProjectReference Include="../Platform.Contracts/Platform.Contracts.csproj" />
+  </ItemGroup>
+</Project>

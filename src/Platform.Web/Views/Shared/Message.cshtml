@@ -1,0 +1,13 @@
+@model MessageModel
+@inject Shell Shell
+@{
+    ViewData["Title"] = Model.Title;
+    var user = Shell.TryUser;
+    Layout = user is null ? "_PlainLayout" : user.Role == Roles.Client ? "_ClientLayout" : "_MessageLayout";
+}
+<section class="card pila3 vacio">
+  <h1>@Model.Title</h1>
+  <p class="muted">@Model.Text</p>
+  @if (Model.Code is not null) { <p class="cap">Código de registro: <span class="mono">@Model.Code</span></p> }
+  <a class="btn sec" href="/">Volver al inicio</a>
+</section>

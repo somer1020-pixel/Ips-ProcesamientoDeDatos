@@ -1,0 +1,57 @@
+@model BhtPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Dashboard BHT"; ViewData["Activo"] = "bht";
+    var d = Model.Data; var b = Model.Bar; var study = Shell.Study!; var wave = Format.Wave(b.Wave); var root = $"/estudios/{study.Id}/bht";
+    ViewData["Contexto"] = $"{study.ClientName} · {study.Name} · Ola {wave}";
+    var own = d.Awareness[0].Brand;
+    string P(double? v) => v is null ? "–" : Format.Percent(v.Value);
+    string Missing(bool asked) => asked ? "Oculto, base insuficiente" : "No se preguntó";
+    var over = d.Funnel.Where(f => f.Stages is not null).SelectMany(f => f.Stages!.Select((s, i) => (f.Brand, Stage: s, Previous: i > 0 ? f.Stages![i - 1] : null)).Where(x => x.Stage.Exceeds)).ToList();
+    var max = Math.Ceiling((d.Trend.SelectMany(t => t.Values).Max() ?? 10) / 10 + 0.1) * 10;
+}
+<div class="entre"><div class="pila gap4"><h1>Dashboard BHT</h1><p class="sub">@study.Name · Ola @wave · @Format.Integer(d.Cases) casos@(d.Waves.Count > 1 ? $", agrupa {d.Waves.Count} olas" : "") · Marca del cliente: @own</p></div>
+@if (Shell.CanDeliver) { <div class="fila"><a class="btn" href="/estudios/@study.Id/olas/@wave/entregables">Preparar publicación</a></div> }</div>
+<partial name="_Blocked" model="b" />
+<form method="get" action="@root" hx-boost="true" class="fila card fin gap16"><partial name="_PeriodFilters" model="b" />
+<div class="campo f2"><label for="comparar">Competidores</label><select id="comparar" name="comparar" class="inp" data-auto><option value="">Marcas A, B y C</option><option value="promedio" selected="@Model.Average">Promedio de categoría</option></select></div>
+<div class="campo" style="flex: 1 1 180px"><label for="segmento">Segmento</label><select id="segmento" name="segmento" class="inp" data-auto><option value="">Total</option><option value="Usuario" selected="@b.Filters.ContainsKey("category_user")">Usuarios de la categoría</option></select></div>
+<a class="btn sec" href="@root">Quitar filtros</a></form>
+<nav aria-label="Secciones del dashboard" class="fila anclas"><a href="#resumen">Resumen</a><a href="#tendencias">Tendencias</a><a href="#funnel">Funnel</a><a href="#imagen">Imagen</a><a href="#publicidad">Publicidad</a><a href="#equity">Brand equity</a></nav>
+<div class="g2"><section class="card pila3" id="resumen"><h2>Conocimiento de marca</h2>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 28%">Marca</th><th scope="col" class="n" style="width: 18%">Top of Mind</th><th scope="col" class="n" style="width: 18%">Espontáneo</th><th scope="col" class="n" style="width: 18%">Ayudado</th><th scope="col" class="n" style="width: 18%">Total</th></tr></thead><tbody>
+@foreach (var a in Model.Average ? d.Awareness.Take(1) : d.Awareness)
+{
+    <tr><th scope="row">@a.Brand</th>@if (a.Suppressed) {<td colspan="4" class="muted n">@Missing(a.Asked)</td>} else {<td class="n">@P(a.Tom)</td><td class="n">@P(a.Spont)</td><td class="n">@P(a.Aided)</td><td class="n">@P(a.Aware)</td>}</tr>
+}
+@if (Model.Average && d.CategoryAverage is { } avg) { <tr><th scope="row">Promedio de categoría</th><td class="n">@P(avg.Tom)</td><td class="n">@P(avg.Spont)</td><td class="n">@P(avg.Aided)</td><td class="n">@P(avg.Aware)</td></tr> }
+</tbody></table></div>
+<p class="cap">El espontáneo incluye Top of Mind. El total cuenta una vez a cada persona. Base de cada marca: encuestados a quienes se les preguntó por ella. El promedio excluye a las marcas no preguntadas.</p></section>
+<section class="card pila3" id="tendencias"><h2>Top of Mind por trimestre</h2>
+<div class="grafico" role="img" aria-label="Top of Mind por marca y trimestre" data-chart="@Ui.Data(new { type = "line", labels = d.Quarters, unit = "%", min = 0, max, series = d.Trend.Select((t, i) => new { name = t.Brand, values = t.Values, color = i }) })"></div>
+<p class="cap">Los tramos sin línea son periodos en que no se preguntó por la marca. No equivalen a 0%. El último trimestre puede estar incompleto.</p></section></div>
+<section class="card pila3" id="funnel"><h2>Funnel de marca</h2>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 15%">Marca</th>@foreach (var n in new[] { "Conocimiento", "Consideración", "Prueba", "Uso", "Preferencia" }) {<th scope="col" class="n" style="width: 17%">@n</th>}</tr></thead><tbody>
+@for (var i = 0; i < d.Funnel.Count; i++)
+{
+    var f = d.Funnel[i];
+    <tr><th scope="row"><span class="fila"><i class="punto s@(i + 1)"></i>@f.Brand</span></th>
+    @if (f.Stages is null) { <td colspan="5" class="muted n">@Missing(f.Asked)</td> }
+    else { foreach (var s in f.Stages) { <td class="n">@P(s.Value)<br><span class="cap" style="@(s.Exceeds ? "color: var(--warning); font-weight: 600" : null)">@(s.Conversion is null ? "Base de entrada" : $"{Format.Percent(s.Conversion.Value, 0)} de la etapa previa{(s.Exceeds ? " (!)" : "")}")</span></td> } }</tr>
+}
+</tbody></table></div>
+@foreach (var x in over) { <div class="aviso warning">(!) En @x.Brand, @x.Stage.Name.ToLowerInvariant() supera a @x.Previous!.Name.ToLowerInvariant(): @P(x.Stage.Value) frente a @P(x.Previous.Value). Revise el filtro o la base de ambas preguntas antes de publicar.</div> }</section>
+<div class="g2"><section class="card pila3" id="imagen"><h2>Perfil de imagen</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 32%">Atributo</th>@foreach (var n in d.Image.Brands) {<th scope="col" class="n">@n</th>}</tr></thead><tbody>
+@foreach (var r in d.Image.Rows) { <tr><th scope="row">@r.Name</th>@foreach (var v in r.Values) {<td class="n"><span class="celda" style="background: @Ui.Diverging(v)">@Format.Signed(v)</span></td>}</tr> }
+</tbody></table></div>
+<p class="cap">Puntos porcentuales entre lo observado y lo esperado según el tamaño de la marca y del atributo; regla por confirmar. Azul: sobre lo esperado. Naranja: bajo lo esperado.</p></section>
+<div class="pila3"><section class="card pila3" id="publicidad"><h2>Publicidad</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 28%">Marca</th><th scope="col" class="n">Espontánea</th><th scope="col" class="n">Ayudada</th><th scope="col" class="n">Total</th><th scope="col" class="n">Atribución</th></tr></thead><tbody>
+@foreach (var a in d.Advertising)
+{
+    <tr><th scope="row">@a.Brand</th>@if (a.Suppressed) {<td colspan="4" class="muted n">@Missing(a.Asked)</td>} else {<td class="n">@P(a.AdSpont)</td><td class="n">@P(a.AdAided)</td><td class="n">@P(a.AdTotal)</td><td class="n">@(a.Attribution.Suppressed ? "*" : P(a.Attribution.Value))@(a.Attribution.LowBase ? " (!)" : "")</td>}</tr>
+}
+</tbody></table></div>
+<p class="cap">Atribución: porcentaje que asocia correctamente la publicidad con la marca, entre quienes la recuerdan. * Base insuficiente. (!) Base con advertencia.</p></section>
+<section class="card pila3" id="equity"><h2>Brand equity</h2><div class="aviso warning"><strong>Sin calcular: falta la fórmula de la empresa.</strong><span>El índice mostrará aquí sus componentes, pesos y fórmula.</span></div></section></div></div>

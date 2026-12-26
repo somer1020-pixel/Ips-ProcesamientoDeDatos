@@ -1,0 +1,106 @@
+using System.Text.Json.Serialization;
+
+namespace Platform.Infrastructure;
+
+// Respuestas del motor. La serialización usa snake_case.
+public record EngineHealth(string Status, string Version);
+public record Overview(string Study, string Module, List<OverviewWave> Waves);
+public record OverviewWave(string Wave, int Cases, double Effective);
+
+public record Check(string Name, string Result, string Severity);
+public record ReadItem(string Name, int Value);
+public record ValidationReport(List<Check> Checks, List<ReadItem> Reading, List<string> Duplicates, int Blocking, int Warnings, int Ok);
+
+public record VariableItem(string Name, string Label, string? Concept, int Confidence, bool ApprovedInTemplate, int? Low, int? High);
+public record VariableList(Dictionary<string, string> Concepts, List<VariableItem> Variables);
+
+public record WaveChange(string Key, string Kind, string Title, string Before, string Now, string Suggestion, string Note);
+public record BrandPresence(string Name, List<double?> Values);
+public record WaveChanges(List<WaveChange> Changes, List<BrandPresence> Presence, List<string> Waves);
+public record ScalePoint(string Wave, int Scale, double Value);
+public record ScaleSeries(string Name, List<ScalePoint> Points, List<string> Breaks);
+
+public record WeightDiagnostics(double Efficiency, double EffectiveBase, int Cases, double Minimum, double Maximum, int Iterations, bool Converged);
+public record WeightRow(string Label, double Unweighted, double Target, double Weighted);
+public record WeightBin(double Start, int Cases);
+public record WeightReport(string Method, WeightDiagnostics Diagnostics, List<WeightRow> Rows, int Cases, List<WeightBin> Histogram);
+
+public record Question(string Id, string Label, string Kind);
+public record Banner(string Id, string Label, List<string> Options);
+public record QuestionCatalog(List<Question> Questions, List<Banner> Banners);
+
+public record TableMark(string Letter, int Level);
+public record TableCell(bool Suppressed, double? Value, List<TableMark>? Marks, string? Trend);
+public record TableRow(string Label, string Kind, bool Net, List<TableCell> Cells);
+public record TableColumn(string Group, string Label, string Letter, int N, double Weighted, double Effective, bool Suppressed, bool LowBase);
+public record BannerTable(string Id, string Title, List<TableRow> Rows, List<TableColumn> Columns);
+public record TablesResult(List<BannerTable> Tables, string? Reference);
+
+public record Delta(double Difference, int Level);
+public record Card(int N, bool Suppressed, bool LowBase, double Top, double Bottom, double Net, double Mean, Delta? Delta);
+public record TrendPoint(string Wave, double? Top, double? Nps);
+public record AttributeScore(string Name, int N, bool Suppressed, bool LowBase, double Top);
+public record JourneyRow(string Name, int N, bool Suppressed, bool LowBase, double? Top, double? Gap, double? Nps);
+public record CexDashboard(int Cases, double Effective, List<string> Waves, string? Reference, Dictionary<string, Card> Cards, List<TrendPoint> Trend,
+    List<AttributeScore> Attributes, List<JourneyRow> ByChannel, List<JourneyRow> ByZone);
+
+public record DriverItem(string Name, double? Performance, double Shapley, double Johnson, double Correlation, double Beta, double Vif);
+public record Segment(string Name, double Size, int N, bool Suppressed, double? Wait, double? Solve, double? Kind, double? Nps);
+public record Silhouette(int Groups, double Value);
+public record DriverReport(List<DriverItem> Items, int Used, int Total, int Excluded, double R2, List<Segment> Segments, int Seed,
+    List<Silhouette> Silhouettes, List<double> Eigenvalues, List<double> Explained);
+
+public record BrandTrend(string Brand, List<double?> Values);
+public record Awareness(string Brand, bool Asked, int N, bool Suppressed, bool LowBase, double? Tom, double? Spont, double? Aided, double? Aware);
+public record FunnelStage(string Name, double Value, double? Conversion, bool Exceeds);
+public record Funnel(string Brand, bool Asked, int N, bool Suppressed, bool LowBase, List<FunnelStage>? Stages);
+public record ImageRow(string Name, List<double> Values);
+public record ImageProfile(List<string> Brands, List<ImageRow> Rows);
+public record Attribution(int N, bool Suppressed, bool LowBase, double? Value);
+public record Advertising(string Brand, bool Asked, int N, bool Suppressed, bool LowBase, double? AdSpont, double? AdAided, double? AdTotal, Attribution Attribution);
+public record CategoryAverage(double Tom, double Spont, double Aided, double Aware);
+public record BhtDashboard(int Cases, List<string> Waves, List<string> Quarters, List<BrandTrend> Trend, List<Awareness> Awareness, CategoryAverage? CategoryAverage,
+    List<Funnel> Funnel, ImageProfile Image, List<Advertising> Advertising);
+
+public record TextGroup(string Id, List<string> Texts, int Cases, int? Suggested, int Similarity);
+public record CodebookItem(int Code, string Label, int? Parent);
+public record OpenText(int Cases, int Answered, List<TextGroup> Groups, List<CodebookItem> Codebook);
+public record CodingImport(List<string> Errors, Dictionary<string, List<int>> Assigned);
+public record ConsistencyRow(string Name, string Unit, string? Excel, string? Html, string? Pptx, bool Match, bool Complete);
+
+// Solicitudes.
+public record EngineRules
+{
+    public int MinBase { get; init; } = 30;
+    public int WarnBase { get; init; } = 50;
+    public double WeightMin { get; init; } = 0.30;
+    public double WeightMax { get; init; } = 3.0;
+    public int MaxIterations { get; init; } = 200;
+    public double Tolerance { get; init; } = 1e-6;
+}
+
+public record WeightChoice
+{
+    public string Method { get; init; } = "rim";
+    public EngineRules Rules { get; init; } = new();
+}
+
+public record EngineQuery
+{
+    public required string Study { get; init; }
+    public required List<string> Waves { get; init; }
+    public required string Wave { get; init; }
+    public string Period { get; init; } = "wave";
+    public Dictionary<string, string> Filters { get; init; } = [];
+    public EngineRules Rules { get; init; } = new();
+    public Dictionary<string, WeightChoice> Weights { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? Questions { get; init; }
+    public List<string> Banners { get; init; } = [];
+    public string Percent { get; init; } = "column";
+    public bool Weighted { get; init; } = true;
+    public bool Show95 { get; init; } = true;
+    public bool Show90 { get; init; } = true;
+    public bool Correct { get; init; }
+    public string? Reference { get; init; }
+    public string Missing { get; init; } = "listwise";
+}

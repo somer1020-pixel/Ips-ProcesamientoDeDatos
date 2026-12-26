@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Administración</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Configuración general" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="admin" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Administración</h1><p class="sub">Usuarios, clientes, reglas de cálculo y auditoría</p></div><div class="fila"></div></div><nav aria-label="Secciones del dashboard" class="fila" style="gap: 4px 20px"><a href="#reglas" style="min-height: 32px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 500">Reglas de cálculo</a><a href="#usuarios" style="min-height: 32px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 500">Usuarios</a><a href="#auditoria" style="min-height: 32px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 500">Auditoría</a><a href="#datos" style="min-height: 32px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 500">Retención y respaldos</a></nav><section class="card pila3" id="reglas"><div class="entre"><h2>Reglas de cálculo</h2><span class="b warning">12 por confirmar</span></div>
+<p class="muted">Una regla por confirmar se puede usar en pruebas. No se puede publicar un entregable que dependa de ella.</p>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 40%">Regla</th><th scope="col" style="width: 20%">Valor inicial</th><th scope="col" style="width: 12%">Módulo</th><th scope="col" style="width: 14%">Estado</th><th scope="col" style="width: 14%">Acción</th></tr></thead><tbody><tr><th scope="row">CSAT</th><td>Top 2 Box</td><td>CEX</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+<tr><th scope="row">NPS en escalas distintas de 0 a 10</th><td>Sin definir</td><td>CEX, BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Definir</button></td></tr>
+<tr><th scope="row">Satisfacción neta en 1 a 5, 1 a 10 y 0 a 10</th><td>Sin definir</td><td>CEX</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Definir</button></td></tr>
+<tr><th scope="row">Índice de lealtad</th><td>Fórmula pendiente</td><td>CEX</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Definir</button></td></tr>
+<tr><th scope="row">Riesgo de fuga</th><td>Reglas pendientes</td><td>CEX</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Definir</button></td></tr>
+<tr><th scope="row">Brand equity</th><td>Fórmula pendiente</td><td>BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Definir</button></td></tr>
+<tr><th scope="row">Promedio móvil</th><td>Casos agrupados</td><td>BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+<tr><th scope="row">Base que se oculta</th><td>Menos de 30</td><td>CEX, BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+<tr><th scope="row">Base con advertencia</th><td>30 a 49</td><td>CEX, BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+<tr><th scope="row">CES, notas favorables</th><td>6 y 7 en escala 1 a 7</td><td>CEX</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+<tr><th scope="row">Perfil de imagen, valor esperado</th><td>Fila × columna / total</td><td>BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+<tr><th scope="row">Límites de peso y convergencia</th><td>0,30 a 3,00 y 0,000001</td><td>CEX, BHT</td><td><span class="b warning">Por confirmar</span></td><td><button type="button" class="btn sec mini">Confirmar</button></td></tr>
+</tbody></table></div></section><section class="card pila3" id="usuarios"><div class="entre"><h2>Usuarios</h2><button type="button" class="btn sec">Invitar usuario</button></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 20%">Usuario</th><th scope="col" style="width: 16%">Rol</th><th scope="col" style="width: 26%">Alcance</th><th scope="col" style="width: 16%">Segundo factor</th><th scope="col" style="width: 22%">Último ingreso</th></tr></thead><tbody><tr><th scope="row">A. Fuentes</th><td>Administrador</td><td>Todos los clientes</td><td><span class="b success">Activo</span></td><td class="mono">25-12-2026 09:12</td></tr>
+<tr><th scope="row">C. Rojas</th><td>Procesamiento</td><td>Banco, Retail y Telco Demo</td><td><span class="b success">Activo</span></td><td class="mono">25-12-2026 20:55</td></tr>
+<tr><th scope="row">L. Pérez</th><td>Analista</td><td>Banco Demo y Retail Demo</td><td><span class="b neutral">Red interna</span></td><td class="mono">24-12-2026 17:40</td></tr>
+<tr><th scope="row">M. Soto</th><td>Cliente</td><td>Banco Demo, solo publicado</td><td><span class="b success">Activo</span></td><td class="mono">23-12-2026 11:05</td></tr>
+<tr><th scope="row">J. Vidal</th><td>Cliente</td><td>Telco Demo, solo publicado</td><td><span class="b warning">Pendiente</span></td><td>Sin ingresos</td></tr>
+</tbody></table></div></section><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 16px"><section class="card pila3" id="auditoria"><div class="entre"><h2>Auditoría</h2><button type="button" class="btn sec mini">Exportar</button></div>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 30%">Fecha</th><th scope="col" style="width: 18%">Usuario</th><th scope="col" style="width: 52%">Acción</th></tr></thead><tbody><tr><th scope="row" class="mono">25-12 21:01</th><td>C. Rojas</td><td>Calculó el peso rim_v3, ola 2026-11</td></tr>
+<tr><th scope="row" class="mono">25-12 20:58</th><td>C. Rojas</td><td>Cargó sucursales_2026-11.sav</td></tr>
+<tr><th scope="row" class="mono">23-12 11:07</th><td>M. Soto</td><td>Descargó Tablas en Excel, ola 2026-10</td></tr>
+<tr><th scope="row" class="mono">22-12 16:30</th><td>L. Pérez</td><td>Publicó la ola 2026-10 para Banco Demo</td></tr>
+<tr><th scope="row" class="mono">22-12 16:02</th><td>Sistema</td><td>Rechazó acceso de J. Vidal a un estudio ajeno</td></tr>
+</tbody></table></div></section>
+<section class="card pila3" id="datos"><h2>Retención y respaldos</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 50%">Elemento</th><th scope="col" style="width: 50%">Configuración</th></tr></thead><tbody><tr><th scope="row">Datos personales</th><td>[PLAZO DE RETENCIÓN]</td></tr>
+<tr><th scope="row">Microdatos y originales</th><td>[PLAZO DE RETENCIÓN]</td></tr>
+<tr><th scope="row">Respaldo de SQL Server</th><td>[FRECUENCIA]</td></tr>
+<tr><th scope="row">Respaldo de Parquet y originales</th><td>[FRECUENCIA]</td></tr>
+<tr><th scope="row">Última prueba de restauración</th><td>Sin realizar</td></tr>
+</tbody></table></div></section></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1654}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

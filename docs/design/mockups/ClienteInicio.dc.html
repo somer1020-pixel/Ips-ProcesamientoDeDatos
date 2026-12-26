@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mis estudios</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="BarraCliente" usuario="M. Soto · Banco Demo" hint-size="100%,56px"></dc-import>
+<main class="main" style="flex: none; width: 100%; max-width: 1240px; margin: 0 auto">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Experiencia Sucursales</h1><p class="sub">Ola 2026-11, publicada el 25-12-2026</p></div><div class="fila"><a class="btn" href="ClienteDashboard.dc.html">Abrir dashboard</a></div></div><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px"><div class="card kpi-card"><span class="kick">NPS</span><span class="kpi">37,0</span><span class="cap" style="font-size: 13px">+5,8 pts frente a octubre: sube, 90%</span><span class="cap">50,0% promotores, 13,0% detractores</span></div>
+<div class="card kpi-card"><span class="kick">CSAT, Top 2 Box</span><span class="kpi">60,8%</span><span class="cap" style="font-size: 13px">+3,2 pp frente a octubre: sin diferencia significativa</span><span class="cap">Media 5,56 en escala 1 a 7</span></div>
+<div class="card kpi-card"><span class="kick">Satisfacción neta</span><span class="kpi">41,1</span><span class="cap" style="font-size: 13px">+6,2 pts frente a octubre: sube, 90%</span><span class="cap">60,8% satisfechos, 19,7% notas 1 a 4</span></div>
+<div class="card kpi-card"><span class="kick">CES, favorable</span><span class="kpi">61,1%</span><span class="cap" style="font-size: 13px">+3,5 pp frente a octubre: sube, 90%</span><span class="cap">7 = más fácil</span></div></div><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div style="flex: 3 1 540px"><section class="card pila3"><h2>Archivos de la ola 2026-11</h2>
+<div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><div><h3>Presentación</h3><p class="cap">PowerPoint, 22 láminas, 5,2 MB</p></div><button type="button" class="btn sec">Descargar</button></div>
+<div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><div><h3>Tablas de banner</h3><p class="cap">Excel, 64 tablas, 2,1 MB</p></div><button type="button" class="btn sec">Descargar</button></div>
+<div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><div><h3>Base de respuestas</h3><p class="cap">Excel, 1.204 encuestas y 96 variables, 3,4 MB</p></div><button type="button" class="btn sec">Descargar</button></div>
+<div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><div><h3>Dashboard sin conexión</h3><p class="cap">Un archivo HTML, solo resultados agregados, 4,0 MB</p></div><button type="button" class="btn sec">Descargar</button></div>
+<p class="cap">Cada enlace de descarga vence a las 24 horas. Puede generar otro desde esta página.</p></section></div>
+<div style="flex: 2 1 380px"><section class="card pila3"><h2>Olas anteriores</h2>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 24%">Ola</th><th scope="col" class="n" style="width: 20%">Casos</th><th scope="col" class="n" style="width: 20%">NPS</th><th scope="col" style="width: 36%">Archivos</th></tr></thead><tbody><tr><th scope="row" class="mono">2026-10</th><td class="n">1.202</td><td class="n">31,2</td><td><a href="#o10">Ver archivos</a></td></tr>
+<tr><th scope="row" class="mono">2026-09</th><td class="n">1.206</td><td class="n">33,9</td><td><a href="#o09">Ver archivos</a></td></tr>
+<tr><th scope="row" class="mono">2026-08</th><td class="n">1.204</td><td class="n">33,2</td><td><a href="#o08">Ver archivos</a></td></tr>
+<tr><th scope="row" class="mono">2026-07</th><td class="n">1.202</td><td class="n">34,0</td><td><a href="#o07">Ver archivos</a></td></tr>
+</tbody></table></div></section></div></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":739}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

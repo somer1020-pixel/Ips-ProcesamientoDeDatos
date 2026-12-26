@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mapeo de variables</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Banco Demo · Experiencia Sucursales · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="mapeo" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Mapeo de variables</h1><p class="sub">186 variables: 142 aprobadas, 12 sugeridas y 32 sin concepto. Ningún indicador se calcula sobre una sugerencia sin aprobar.</p></div><div class="fila"><button type="button" class="btn sec">Usar plantilla</button><button type="button" class="btn">Guardar versión v5</button></div></div><div class="fila" style="align-items: flex-end; gap: 16px"><div class="campo" style="flex: 1 1 240px"><label for="c1">Buscar variable</label><input id="c1" class="inp" type="text" value=""></div><div class="campo" style="flex: 0 1 200px"><label for="c2">Estado</label><select id="c2" class="inp"><option>Todas</option><option>Sugeridas (12)</option><option>Aprobadas (142)</option><option>Sin concepto (32)</option></select></div><div class="campo" style="flex: 0 1 280px"><label for="c3">Plantilla de origen</label><select id="c3" class="inp"><option>Sucursales v4 · ola 2026-10</option></select></div><button type="button" class="btn sec">Aprobar sugeridas sobre 90%</button></div><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div style="flex: 3 1 620px; min-width: 0"><div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 13%">Variable</th><th scope="col" style="width: 31%">Etiqueta</th><th scope="col" style="width: 25%">Concepto</th><th scope="col" style="width: 15%">Confianza</th><th scope="col" style="width: 16%">Estado</th></tr></thead><tbody><tr><th scope="row" class="mono">P1</th><td>Satisfacción general con la sucursal</td><td class="mono">cex.satisfaction_overall</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 98%"></i></span><span>98%</span></div></td><td><span class="b success">Aprobada</span></td></tr>
+<tr><th scope="row" class="mono">P2</th><td>Probabilidad de recomendar el banco</td><td class="mono">cex.nps</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 99%"></i></span><span>99%</span></div></td><td><span class="b success">Aprobada</span></td></tr>
+<tr><th scope="row" class="mono sel">P3</th><td class="sel">Facilidad para resolver su trámite</td><td class="mono sel">cex.ces</td><td class="sel"><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 74%"></i></span><span>74%</span></div></td><td class="sel"><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row" class="mono">P4_1 a P4_6</th><td>Satisfacción con cada aspecto de la visita</td><td class="mono">cex.attribute</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 93%"></i></span><span>93%</span></div></td><td><span class="b success">Aprobada</span></td></tr>
+<tr><th scope="row" class="mono">P5</th><td>Motivo principal de la visita</td><td class="mono">cex.journey_stage</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 61%"></i></span><span>61%</span></div></td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row" class="mono">P6</th><td>Canal de atención utilizado</td><td class="mono">cex.channel</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 88%"></i></span><span>88%</span></div></td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row" class="mono">P9</th><td>¿Seguirá siendo cliente en 12 meses?</td><td class="mono">cex.retention</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 70%"></i></span><span>70%</span></div></td><td><span class="b warning">Sugerida</span></td></tr>
+<tr><th scope="row" class="mono">P14</th><td>Comentario sobre su experiencia</td><td class="mono">cex.verbatim</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 95%"></i></span><span>95%</span></div></td><td><span class="b success">Aprobada</span></td></tr>
+<tr><th scope="row" class="mono">D3</th><td>Tramo de edad</td><td class="mono">class.age</td><td><div class="fila" style="flex-wrap: nowrap"><span class="barra" style="width: 56px; flex: none"><i style="width: 97%"></i></span><span>97%</span></div></td><td><span class="b success">Aprobada</span></td></tr>
+<tr><th scope="row" class="mono">BD_SEGM</th><td>Segmento interno del cliente</td><td class="">Propia del cliente</td><td><br></td><td><span class="b neutral">Sin concepto</span></td></tr>
+</tbody></table></div></div>
+<div style="flex: 1 1 340px"><section class="card pila3"><div class="pila" style="gap: 4px"><span class="mono">P3</span><h2>Facilidad para resolver su trámite</h2><p class="muted">Sugerida por parecido con la etiqueta de 2026-10 y con sus 7 opciones.</p></div>
+<div class="campo" style="min-width: 0"><label for="c4">Concepto</label><select id="c4" class="inp"><option>cex.ces · Esfuerzo del cliente</option><option>cex.attribute · Atributo</option><option>Variable propia del cliente</option></select></div>
+<div class="fila" style="align-items: flex-end"><div class="campo" style="flex: 1 1 100px"><label for="c5">Escala</label><select id="c5" class="inp"><option>1 a 7</option><option>1 a 5</option><option>1 a 10</option><option>0 a 10</option></select></div><div class="campo" style="flex: 1 1 140px"><label for="c6">Dirección</label><select id="c6" class="inp"><option>7 = más fácil</option><option>1 = más fácil</option></select></div></div>
+<div class="pila"><span class="lab">Códigos especiales</span><div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 25%">Código</th><th scope="col" style="width: 40%">Etiqueta</th><th scope="col" style="width: 35%">Se trata como</th></tr></thead><tbody><tr><th scope="row">8</th><td>No sabe</td><td>Perdido</td></tr>
+<tr><th scope="row">9</th><td>No responde</td><td>Perdido</td></tr>
+<tr><th scope="row">98</th><td>No aplica</td><td>Fuera de base</td></tr>
+</tbody></table></div></div>
+<div class="campo" style="min-width: 0"><label for="c7">Filtro</label><input id="c7" class="inp" type="text" value="P5 distinto de «Solo retiró dinero»"></div>
+<div class="campo" style="min-width: 0"><label for="c8">Base</label><select id="c8" class="inp"><option>Casos que pasan el filtro</option><option>Total de la ola</option></select></div>
+<div class="fila"><button type="button" class="btn">Aprobar asociación</button><button type="button" class="btn sec">Rechazar</button></div></section></div></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1010}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

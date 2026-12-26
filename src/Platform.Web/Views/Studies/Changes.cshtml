@@ -1,0 +1,52 @@
+@model ChangesPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Cambios entre olas"; ViewData["Activo"] = "cambios";
+    var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}";
+    var s = Model.State; var total = Model.Data.Changes.Count; var done = s.Resolutions.Count;
+    var waves = Shell.Study!.Waves;
+    Resolution[] options = [Resolution.Equivalent, Resolution.Recode, Resolution.New, Resolution.Discontinued];
+}
+@if (total == 0)
+{
+    <h1>Cambios entre olas</h1>
+    <section class="card pila3 vacio"><h2>Sin cambios de cuestionario</h2><p class="muted">La última ola usa el mismo cuestionario que la anterior.</p><a class="btn sec" href="@root/ponderacion">Continuar a ponderación</a></section>
+}
+else
+{
+<div class="entre"><div class="pila gap4"><h1>Cambios entre olas</h1><p class="sub">@Format.Wave(waves[^1].Wave) comparada con @Format.Wave(waves[^2].Wave). @(s.ChangesApplied ? "Los cambios están aplicados." : $"El cálculo sigue detenido hasta resolver los {total} cambios.")</p></div>
+<div class="fila"><a class="btn sec" href="@root/cambios/exportar">Exportar comparación</a><form method="post" action="@root/cambios/aplicar" asp-antiforgery="true"><button class="btn" disabled="@(done < total || s.ChangesApplied)">Aplicar y continuar</button></form></div></div>
+<div class="card" style="padding: 12px 16px"><div class="entre"><strong class="fuerte">@done de @total cambios resueltos</strong><span class="muted">«Equivalente» une la serie. «Nueva» inicia una serie propia. «Discontinuada» la cierra sin convertirla en 0%.</span></div></div>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 15%">Tipo</th><th scope="col" style="width: 23%">Ola @Format.Wave(waves[^2].Wave)</th><th scope="col" style="width: 25%">Ola @Format.Wave(waves[^1].Wave)</th><th scope="col" style="width: 37%">Resolución</th></tr></thead><tbody>
+@for (var i = 0; i < total; i++)
+{
+    var c = Model.Data.Changes[i];
+    var has = s.Resolutions.TryGetValue(c.Key, out var r);
+    <tr><th scope="row">@c.Title</th><td>@c.Before</td><td>@c.Now</td><td><form method="post" action="@root/cambios" asp-antiforgery="true" hx-boost="true" class="pila gap4" style="display: flex"><input type="hidden" name="cambio" value="@i"><div class="fila" role="group" aria-label="Resolución de @c.Title">
+    @foreach (var o in options) { <button name="resolucion" value="@o" class="btn mini @(has && r.Value == o ? "" : "sec")" aria-pressed="@(has && r.Value == o ? "true" : "false")" disabled="@s.ChangesApplied">@Ui.Text(o)</button> }
+    </div><span class="cap">@(has ? $"Resuelto como «{Ui.Text(r.Value).ToLowerInvariant()}» por {r.User}" : $"Sugerencia: {c.Note}")</span></form></td></tr>
+}
+</tbody></table></div>
+<div class="g2">
+@if (Model.Series is { } series)
+{
+<section class="card pila3"><h2>Efecto en la serie</h2>
+@{
+    var labels = series.Points.Select(p => Format.Month(p.Wave)[..3]).ToList();
+    var cut = series.Breaks.Count > 0;
+    // Con quiebre son dos tramos: la línea no los une.
+    var before = series.Points.Select(p => cut && series.Breaks.Any(b => string.CompareOrdinal(p.Wave, b) >= 0) ? (double?)null : p.Value).ToList();
+    var after = series.Points.Select(p => series.Breaks.Any(b => string.CompareOrdinal(p.Wave, b) >= 0) ? p.Value : (double?)null).ToList();
+    var min = Math.Floor(series.Points.Min(p => p.Value) / 10) * 10 - 10;
+    object[] list = cut ? [new { name = "Escala anterior", values = before, color = 0, label = false }, new { name = "Nueva escala", values = after, color = 0, label = true }] : [new { name = series.Name, values = before, color = 0, label = true }];
+    var spec = Ui.Data(new { type = "line", labels, unit = "%", min, max = min + 40, series = list, breaks = series.Breaks.Select(b => Format.Month(b)[..3]), breakLabel = "Quiebre: escala 1-5 a 1-7" });
+}
+<div class="grafico bajo" role="img" aria-label="Consideración de Marca Demo en siete olas@(cut ? ", con quiebre en la última" : "")" data-chart="@spec"></div>
+<p class="muted">Consideración de Marca Demo, dos notas más altas. @(cut ? "La línea no se une a través del quiebre. El quiebre debe aparecer en todas las salidas." : "La serie está unida porque declaró las escalas equivalentes.")</p></section>
+}
+<section class="card pila3"><h2>Así se guarda cada estado</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 34%">Conocimiento ayudado</th>@foreach (var w in Model.Data.Waves) {<th scope="col" class="n" style="width: 22%">@Format.Month(w)[..3]</th>}</tr></thead><tbody>
+@foreach (var b in Model.Data.Presence) { <tr><th scope="row">@b.Name</th>@foreach (var v in b.Values) {<td class="n @(v is null ? "muted" : "")">@(v is null ? "No se preguntó" : Format.Percent(v.Value))</td>}</tr> }
+</tbody></table></div>
+<p class="muted">Una marca con 0% sí se preguntó. Una marca no preguntada no tiene base ni entra al promedio de categoría.</p></section></div>
+}

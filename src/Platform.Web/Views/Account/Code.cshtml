@@ -1,0 +1,16 @@
+@model LoginModel
+@{ Layout = "_PlainLayout"; ViewData["Title"] = "Segundo factor"; }
+<div>
+<partial name="_Banda" />
+<form class="cuerpo-ingreso" method="post" action="/ingresar/codigo" asp-antiforgery="true">
+  <h1 style="font-size: 18px; line-height: 26px">Confirme que es usted</h1>
+  <p class="muted">Escriba el código de 6 dígitos de su aplicación de autenticación.</p>
+  @if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
+  <input type="hidden" name="volver" value="@Model.ReturnUrl">
+  <div class="campo"><label for="codigo">Código</label><input id="codigo" name="codigo" class="inp mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus></div>
+  <button class="btn">Ingresar</button>
+  <a class="btn quieto" href="/ingresar">Volver</a>
+  @if (Model.Hint is not null) { <div class="aviso info">Modo de demostración. Código: @Model.Hint</div> }
+  <p class="cap">Acceso solo para usuarios autorizados. La sesión se cierra tras 15 minutos sin actividad.</p>
+</form>
+</div>

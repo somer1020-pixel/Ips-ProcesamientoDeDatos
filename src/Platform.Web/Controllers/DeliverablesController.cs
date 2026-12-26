@@ -1,0 +1,174 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Platform.Domain;
+using Platform.Infrastructure;
+using Platform.Web.Support;
+
+namespace Platform.Web.Controllers;
+
+/// <summary>Genera entregables y decide si una publicación está permitida.</summary>
+public sealed class DeliverableService(PlatformStore store, EngineClient engine)
+{
+    public async Task Generate(Study study, string wave, string kind, CancellationToken ct)
+    {
+        // La clave se toma antes: si algo cambia mientras se genera, el archivo nace vencido.
+        var key = store.CurrentRunKey(study, wave, kind);
+        var (content, media) = await engine.Export(kind, store.PlanQuery(study, wave), ct);
+        store.SaveArtifact(study, wave, kind, content, media, Deliverables.Find(kind)!.FileName, key);
+    }
+
+    public async Task<List<ConsistencyRow>> Consistency(Study study, string wave, CancellationToken ct)
+    {
+        var files = new Dictionary<string, byte[]>();
+        foreach (var kind in Deliverables.For(study))
+            if (kind.Kind != "excel_client" && store.Deliverable(study, wave, kind.Kind).File is { } f) files[kind.Kind] = f.Content;
+        return files.Count == 0 || study.Module != StudyModule.CEX ? [] : await engine.Consistency(store.PlanQuery(study, wave), files, ct);
+    }
+
+    public List<string> Obstacles(Study study, string wave, IReadOnlyCollection<string> kinds, List<ConsistencyRow> consistency)
+    {
+        var list = new List<string>();
+        if (!store.CalculableWaves(study).Contains(wave)) list.Add($"La ola no está lista: falta {string.Join(" y ", store.Blockers(study))}.");
+        if (kinds.Count == 0) list.Add("Seleccione al menos un entregable.");
+        foreach (var k in kinds)
+            if (store.Deliverable(study, wave, k).Status != ReviewStatus.Approved) list.Add($"Falta aprobar: {Deliverables.Find(k)!.Name}.");
+        if (study.Module == StudyModule.BHT) list.Add("La comparación entre salidas de BHT corresponde a la fase 6. Sin ella no se publica.");
+        foreach (var r in consistency.Where(r => !r.Match)) list.Add($"{r.Name} difiere entre las salidas.");
+        var rules = store.RuleSettings.Where(r => r.BlocksPublishing && r.Status == RuleStatus.Unconfirmed && r.Modules.Contains(study.Module.ToString())).Select(r => r.Name).ToList();
+        if (rules.Count > 0) list.Add($"Faltan {rules.Count} reglas por confirmar: {string.Join(", ", rules)}.");
+        return list;
+    }
+}
+
+[Authorize(Roles = Roles.CanDeliver), Route("/estudios/{id}/olas/{ola}/entregables")]
+public sealed class DeliverablesController(PlatformStore store, DeliverableService service, EngineClient engine) : PageController
+{
+    private IActionResult Back() => Back($"/estudios/{Study.Id}/olas/{Format.Wave(Wave)}/entregables");
+    private string Kind(string kind) => Deliverables.For(Study).Any(k => k.Kind == kind) ? kind : throw new ResourceNotFoundException();
+
+    [HttpGet("")]
+    public async Task<IActionResult> Index(List<string>? sel, CancellationToken ct)
+    {
+        var chosen = sel is { Count: > 0 } ? [.. Deliverables.For(Study).Select(k => k.Kind).Where(sel.Contains)] : Deliverables.For(Study).Select(k => k.Kind).ToList();
+        var consistency = await service.Consistency(Study, Wave, ct);
+        return View("~/Views/Studies/Deliverables.cshtml", new DeliverablesPage(store.State(Study), chosen, consistency, service.Obstacles(Study, Wave, chosen, consistency), store.PublicationsOf(Study.Id)));
+    }
+
+    /// <summary>Cambio de ola desde el selector.</summary>
+    [HttpGet("/estudios/{id}/ir-a-entregables")]
+    public IActionResult Go(string id, [FromQuery(Name = "ola")] string wave) =>
+        Study.Waves.Any(w => Format.Wave(w.Wave) == wave) ? Back($"/estudios/{Study.Id}/olas/{wave}/entregables") : throw new ResourceNotFoundException();
+
+    [HttpPost("generar")]
+    public async Task<IActionResult> Generate(string? tipo, CancellationToken ct)
+    {
+        if (!store.CalculableWaves(Study).Contains(Wave)) { Fail($"La ola no está lista: falta {string.Join(" y ", store.Blockers(Study))}."); return Back(); }
+        var kinds = tipo is null ? Deliverables.For(Study).Select(k => k.Kind) : [Kind(tipo)];
+        foreach (var k in kinds) await service.Generate(Study, Wave, k, ct);
+        store.Log(Shell.User.Name, $"Generó {(tipo is null ? "todos los entregables" : Deliverables.Find(tipo)!.Name)}, ola {Format.Wave(Wave)}");
+        Notify("Generado con las versiones vigentes. Queda en borrador hasta su revisión.");
+        return Back();
+    }
+
+    [HttpPost("revision")]
+    public IActionResult Review(string tipo, ReviewStatus estado)
+    {
+        Kind(tipo);
+        if (store.Deliverable(Study, Wave, tipo).File is null || estado is not (ReviewStatus.InReview or ReviewStatus.Approved)) { Fail("Genere el entregable antes de revisarlo."); return Back(); }
+        lock (store.State(Study).Sync) store.State(Study).Reviews[(Wave, tipo)] = estado;
+        store.Log(Shell.User.Name, $"{(estado == ReviewStatus.Approved ? "Aprobó" : "Envió a revisión")} {Deliverables.Find(tipo)!.Name}, ola {Format.Wave(Wave)}");
+        return Back();
+    }
+
+    [HttpGet("archivo/{tipo}")]
+    public IActionResult Open(string tipo)
+    {
+        var file = store.Deliverable(Study, Wave, Kind(tipo)).File ?? throw new ResourceNotFoundException();
+        return File(file.Content, file.MediaType, $"{Format.Wave(Wave)}_{file.FileName}");
+    }
+
+    [HttpPost("publicar")]
+    public async Task<IActionResult> Publish(List<string> sel, bool verbatims, bool baseCliente, int horas, CancellationToken ct)
+    {
+        var kinds = Deliverables.For(Study).Select(k => k.Kind).Where(sel.Contains).ToList();
+        var obstacles = service.Obstacles(Study, Wave, kinds, await service.Consistency(Study, Wave, ct));
+        if (obstacles.Count > 0) { Fail("No se publicó. " + string.Join(" ", obstacles)); return Back(); }
+        if (!baseCliente) kinds.Remove("excel_client");
+        if (kinds.Count == 0) { Fail("No queda ningún entregable: permita descargar la base cliente o elija otro."); return Back(); }
+        var quotes = verbatims ? AnalysisController.Quotes(store.State(Study), Wave, await engine.OpenText(Study.DatasetKey!, Wave, "similar", ct)).Select(q => q.Text).Take(3).ToList() : [];
+        store.AddPublication(Study, Wave, Shell.User.Name, DateTimeOffset.Now, kinds, verbatims, TimeSpan.FromHours(horas is 1 or 24 or 168 ? horas : 24), quotes);
+        store.Log(Shell.User.Name, $"Publicó la ola {Format.Wave(Wave)} para {Study.ClientName}");
+        Notify($"Ola {Format.Wave(Wave)} publicada para {Study.ClientName}.");
+        return Back();
+    }
+
+    [HttpPost("despublicar")]
+    public IActionResult Unpublish(string publicacion)
+    {
+        var p = store.PublicationsOf(Study.Id).FirstOrDefault(x => x.Id == publicacion) ?? throw new ResourceNotFoundException();
+        store.Unpublish(p.Id);
+        store.Log(Shell.User.Name, $"Despublicó la ola {Format.Wave(p.Wave)} de {Study.ClientName}");
+        Notify($"La ola {Format.Wave(p.Wave)} ya no está visible para el cliente.");
+        return Back();
+    }
+}
+
+public sealed record DeliverablesPage(StudyState State, List<string> Chosen, List<ConsistencyRow> Consistency, List<string> Obstacles, IReadOnlyList<Publication> Publications);
+
+[Authorize(Roles = Roles.Client)]
+public sealed class PortalController(PlatformStore store, EngineClient engine) : PageController
+{
+    private (Study Study, Publication Publication) Find(string id) => store.FindPublication(Shell.User, id) ?? throw new ResourceNotFoundException();
+
+    [HttpGet("/portal")]
+    public async Task<IActionResult> Index(string? publicacion, CancellationToken ct)
+    {
+        var all = store.PublishedFor(Shell.User);
+        if (all.Count == 0) return View("Empty");
+        var current = publicacion is null ? all[0] : Find(publicacion);
+        var others = all.Where(p => p.Publication.Id != current.Publication.Id).ToList();
+        var data = await engine.Cex((EngineQuery)current.Publication.Snapshot, ct);
+        var history = await Task.WhenAll(others.Select(async o => (o.Study, o.Publication, Data: await engine.Cex((EngineQuery)o.Publication.Snapshot, ct))));
+        return View(new PortalPage(current.Study, current.Publication, data, [.. history]));
+    }
+
+    [HttpGet("/portal/{publicacion}/dashboard")]
+    public async Task<IActionResult> Dashboard(string publicacion, string? canal, string? zona, CancellationToken ct)
+    {
+        var (study, p) = Find(publicacion);
+        var filters = new Dictionary<string, string>();
+        if (AnalysisController.Channels.Contains(canal)) filters["channel"] = canal!;
+        if (AnalysisController.Zones.Contains(zona)) filters["zone"] = zona!;
+        return View(new PortalDashboardPage(study, p, await engine.Cex((EngineQuery)p.Snapshot with { Filters = filters }, ct), filters.GetValueOrDefault("channel", "Todos"), filters.GetValueOrDefault("zone", "Todas")));
+    }
+
+    [HttpPost("/portal/{publicacion}/descargas/{tipo}")]
+    public IActionResult CreateLink(string publicacion, string tipo)
+    {
+        var (_, p) = Find(publicacion);
+        if (!p.Files.ContainsKey(tipo)) throw new ResourceNotFoundException();
+        return Redirect($"/descargas/{store.CreateLink(p, tipo, Shell.User)}");
+    }
+
+    /// <summary>La descarga pasa por la aplicación: comprueba persona, vencimiento y que siga publicada.</summary>
+    [HttpGet("/descargas/{token}")]
+    public async Task<IActionResult> Download(string token, CancellationToken ct)
+    {
+        if (store.ResolveLink(token, Shell.User) is not { } link) throw new ResourceNotFoundException();
+        var (study, p) = Find(link.PublicationId);
+        if (!p.Files.TryGetValue(link.Kind, out var file)) throw new ResourceNotFoundException();
+        var kind = Deliverables.Find(link.Kind)!;
+        if (file is null) // las publicaciones de ejemplo se generan en la primera descarga
+        {
+            var (content, media) = await engine.Export(link.Kind, (EngineQuery)p.Snapshot, ct);
+            file = new Artifact(link.Kind, content, media, kind.FileName, Convert.ToHexStringLower(SHA256.HashData(content)), DateTimeOffset.Now, "");
+            store.ReplaceFile(p, link.Kind, file);
+        }
+        store.Log(Shell.User.Name, $"Descargó {kind.Name}, ola {Format.Wave(p.Wave)}");
+        return File(file.Content, file.MediaType, $"{Format.Wave(p.Wave)}_{file.FileName}");
+    }
+}
+
+public sealed record PortalPage(Study Study, Publication Publication, CexDashboard Data, List<(Study Study, Publication Publication, CexDashboard Data)> Others);
+public sealed record PortalDashboardPage(Study Study, Publication Publication, CexDashboard Data, string Channel, string Zone);

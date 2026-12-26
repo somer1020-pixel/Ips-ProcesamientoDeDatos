@@ -1,0 +1,24 @@
+@model CexDashboard
+@{
+    bool details = ViewData["Detalle"] as bool? ?? true;
+    var (nps, csat, net, ces) = (Model.Cards["nps"], Model.Cards["csat"], Model.Cards["net"], Model.Cards["ces"]);
+    void Card(string name, Card c, string value, string unit, string note)
+    {
+        <div class="card kpi-card"><span class="kick">@name</span>
+        @if (c.Suppressed) { <span class="kpi muted">–</span><span class="cap">Base insuficiente: el dato se oculta</span> }
+        else
+        {
+            <span class="kpi">@value</span>
+            @if (details) { <span class="cap">@Ui.DeltaText(c.Delta, Model.Reference, unit)</span><span class="cap">@note</span> }
+        }
+        </div>
+    }
+}
+<div class="g-kpi">
+@{
+    Card("NPS", nps, Format.Number(nps.Net), "pts", $"{Format.Percent(nps.Top)} promotores, {Format.Percent(nps.Bottom)} detractores");
+    Card("CSAT, Top 2 Box", csat, Format.Percent(csat.Top), "pp", $"Media {Format.Number(csat.Mean, 2)} en escala 1 a 7");
+    Card("Satisfacción neta", net, Format.Number(net.Net), "pts", $"{Format.Percent(net.Top)} satisfechos, {Format.Percent(net.Bottom)} notas 1 a 4");
+    Card("CES, favorable", ces, Format.Percent(ces.Top), "pp", "7 = más fácil");
+}
+</div>

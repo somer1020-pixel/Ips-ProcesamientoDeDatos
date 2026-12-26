@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es">
+<head><partial name="_Head" /></head>
+<body>
+<div class="app">
+<a class="saltar" href="#main">Saltar al contenido</a>
+<partial name="_BarraCliente" />
+<main class="main portal" id="main" hx-target="#main" hx-select="#main" hx-swap="outerHTML show:none">
+<partial name="_Notices" />
+@RenderBody()
+</main>
+</div>
+</body>
+</html>

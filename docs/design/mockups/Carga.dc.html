@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Carga y validación</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="menu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="app">
+<dc-import name="Barra" contexto="Banco Demo · Experiencia Sucursales · Ola 2026-11" hint-size="100%,56px"></dc-import>
+<div class="cuerpo">
+<div class="lado"><dc-import name="Menu" activo="carga" hint-size="100%,720px"></dc-import></div>
+<main class="main">
+<div class="entre"><div class="pila" style="gap: 4px"><h1>Carga y validación</h1><p class="sub">Ola 2026-11. El archivo original se guarda sin cambios.</p></div><div class="fila"><button type="button" class="btn sec">Reemplazar ola</button><button type="button" class="btn" disabled="">Continuar al mapeo</button></div></div><section class="card"><ol class="pasos"><li class="listo"><i>✓</i><span>Archivo</span></li><li class="listo"><i>✓</i><span>Lectura</span></li><li class="ahora" aria-current="step"><i>3</i><span>Validación</span></li><li class=""><i>4</i><span>Mapeo</span></li><li class=""><i>5</i><span>Cambios entre olas</span></li><li class=""><i>6</i><span>Cálculo</span></li></ol></section><div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div class="pila3" style="flex: 1 1 340px">
+<section class="card pila3"><h2>Archivo de origen</h2>
+<div class="seg" role="group" aria-label="Formato"><button type="button" aria-pressed="true">SPSS (.sav, .zsav)</button><button type="button" aria-pressed="false">MDD + DDF</button></div>
+<div class="pila" style="background: var(--teal-50); border: 1px dashed var(--teal-text); border-radius: 6px; padding: 16px"><h3>Arrastre el archivo aquí</h3><p class="muted">Un .sav o .zsav. Para Dimensions, suba el MDD y el DDF juntos: se valida que correspondan entre sí.</p><button type="button" class="btn sec">Elegir archivo</button></div>
+<div class="pila"><div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><span class="muted">Nombre</span><span class="mono">sucursales_2026-11.sav</span></div><div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><span class="muted">Tamaño</span><span class="">48,2 MB</span></div><div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><span class="muted">Huella SHA-256</span><span class="mono">9f2c…a71e</span></div><div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><span class="muted">Cargado</span><span class="">25-12-2026 20:58</span></div><div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><span class="muted">Usuario</span><span class="">C. Rojas</span></div><div class="entre" style="border-top: 1px solid var(--border); padding-top: 8px"><span class="muted">Versión de datos</span><span class="mono">v1</span></div></div></section>
+<section class="card pila3"><h2>Conservación al leer</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 60%">Elemento</th><th scope="col" class="n" style="width: 40%">Leído</th></tr></thead><tbody><tr><th scope="row">Variables</th><td class="n">186</td></tr>
+<tr><th scope="row">Sets de respuesta múltiple</th><td class="n">9</td></tr>
+<tr><th scope="row">Textos de más de 255 caracteres</th><td class="n">4</td></tr>
+<tr><th scope="row">Fechas</th><td class="n">3</td></tr>
+<tr><th scope="row">Perdidos de usuario</th><td class="n">61</td></tr>
+</tbody></table></div></section>
+</div>
+<div class="pila3" style="flex: 2 1 520px">
+<section class="card pila3"><div class="entre"><h2>Informe de validación</h2><div class="fila"><span class="b danger">1 bloquea</span><span class="b warning">4 advertencias</span><span class="b success">6 sin novedad</span></div></div>
+<div class="aviso danger"><strong>Hay 2 ID duplicados. La ola no se puede calcular hasta resolverlos.</strong><span>Elija qué registro se conserva. El otro queda fuera del cálculo y permanece en el archivo original.</span><span><button type="button" class="btn sec mini">Resolver duplicados</button></span></div>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 26%">Control</th><th scope="col" style="width: 48%">Resultado</th><th scope="col" style="width: 26%">Efecto</th></tr></thead><tbody><tr><th scope="row">Casos</th><td>1.206 leídos, 1.204 únicos</td><td><span class="b success">Correcto</span></td></tr>
+<tr><th scope="row">ID duplicados</th><td>2 registros: S-00418 y S-00977</td><td><span class="b danger">Bloquea</span></td></tr>
+<tr><th scope="row">Valores sin etiqueta</th><td>P7_3 contiene el código 8 en 3 casos</td><td><span class="b warning">Advertencia</span></td></tr>
+<tr><th scope="row">Valores fuera de rango</th><td>0 casos</td><td><span class="b success">Correcto</span></td></tr>
+<tr><th scope="row">Variables vacías</th><td>P22_OTRO sin respuestas</td><td><span class="b warning">Advertencia</span></td></tr>
+<tr><th scope="row">Pesos nulos o negativos</th><td>0 casos</td><td><span class="b success">Correcto</span></td></tr>
+<tr><th scope="row">Fechas fuera de la ola</th><td>5 entrevistas del 01-12-2026</td><td><span class="b warning">Advertencia</span></td></tr>
+<tr><th scope="row">Datos personales</th><td>NOMBRE, TELEFONO y EMAIL con acceso restringido</td><td><span class="b success">Correcto</span></td></tr>
+<tr><th scope="row">Tildes y codificación</th><td>UTF-8, sin caracteres dañados</td><td><span class="b success">Correcto</span></td></tr>
+<tr><th scope="row">Sets múltiples</th><td>9 de 9 reconocidos</td><td><span class="b success">Correcto</span></td></tr>
+<tr><th scope="row">Diferencias con 2026-10</th><td>1 pregunta nueva y 1 opción retirada</td><td><span class="b warning">Advertencia</span></td></tr>
+</tbody></table></div>
+<div class="fila"><button type="button" class="btn sec mini">Descargar informe</button><span class="cap">Las advertencias permiten seguir y quedan registradas con su usuario y fecha.</span></div></section>
+</div></div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1212}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

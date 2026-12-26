@@ -1,0 +1,45 @@
+@model WeightingPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Ponderación"; ViewData["Activo"] = "ponderacion";
+    var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}/ponderacion";
+    var c = Model.Choice; var d = Model.Report?.Diagnostics;
+    string Small(double v) => v.ToString("0.##########", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+    void Method(string value, string text) { <button name="metodo" value="@value" aria-pressed="@(c.Method == value ? "true" : "false")">@text</button> }
+}
+<form method="get" action="@root" hx-boost="true" class="pila3" style="gap: 24px" id="peso">
+<div class="entre"><div class="pila gap4"><h1>Ponderación</h1><p class="sub">@(Model.InUse ? $"Peso {Model.State.WeightName}, en uso en los cálculos de esta ola." : "Vista previa. Este peso todavía no se usa en los cálculos.")</p></div>
+<div class="fila"><button class="btn sec" name="metodo" value="@c.Method">Recalcular</button>
+<button class="btn" form="usar" disabled="@(d is null || !d.Converged || Model.InUse)">Usar este peso</button></div></div>
+@if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
+@if (d is not null)
+{
+<div class="g-kpi cinco">
+<div class="card kpi-card"><span class="kick">Eficiencia</span><span class="kpi">@Format.Percent(d.Efficiency)</span><span class="cap">Base efectiva / casos</span></div>
+<div class="card kpi-card"><span class="kick">Base efectiva</span><span class="kpi">@Format.Integer(d.EffectiveBase)</span><span class="cap">(Σ pesos)² / Σ pesos²</span></div>
+<div class="card kpi-card"><span class="kick">Peso mínimo</span><span class="kpi">@Format.Number(d.Minimum, 2)</span><span class="cap">Límite inferior @Format.Number(c.Rules.WeightMin, 2)</span></div>
+<div class="card kpi-card"><span class="kick">Peso máximo</span><span class="kpi">@Format.Number(d.Maximum, 2)</span><span class="cap">Límite superior @Format.Number(c.Rules.WeightMax, 2)</span></div>
+<div class="card kpi-card"><span class="kick">Iteraciones</span><span class="kpi">@d.Iterations</span><span class="cap">@(d.Converged ? $"Convergió: cambio menor que {Small(c.Rules.Tolerance)}" : "No convergió o supera los límites: no se puede usar")</span></div>
+</div>
+}
+<div class="cols">
+<div class="c1"><section class="card pila3"><h2>Configuración</h2>
+<div class="seg" role="group" aria-label="Método" style="align-self: flex-start">@{ Method("existing", "Existente"); Method("cells", "Celdas"); Method("rim", "Rim"); }</div>
+<div class="fila"><div class="campo f1"><label for="minimo">Peso mínimo</label><input id="minimo" name="minimo" class="inp" inputmode="decimal" value="@Format.Number(c.Rules.WeightMin, 2)"></div><div class="campo f1"><label for="maximo">Peso máximo</label><input id="maximo" name="maximo" class="inp" inputmode="decimal" value="@Format.Number(c.Rules.WeightMax, 2)"></div></div>
+<div class="fila"><div class="campo f1"><label for="iteraciones">Iteraciones máximas</label><input id="iteraciones" name="iteraciones" class="inp" inputmode="numeric" value="@c.Rules.MaxIterations"></div><div class="campo f1"><label for="convergencia">Convergencia</label><input id="convergencia" name="convergencia" class="inp" inputmode="decimal" value="@Small(c.Rules.Tolerance)"></div></div>
+<div class="aviso warning">Los límites y el criterio de convergencia son valores iniciales hasta que el equipo los confirme en Administración.</div></section></div>
+@if (Model.Report is { } r)
+{
+<div class="pila3 c2">
+<section class="card pila3"><h2>Metas frente a resultados (%)</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 36%">Variable</th><th scope="col" class="n" style="width: 16%">Sin ponderar</th><th scope="col" class="n" style="width: 16%">Meta</th><th scope="col" class="n" style="width: 16%">Ponderado</th><th scope="col" class="n" style="width: 16%">Diferencia</th></tr></thead><tbody>
+@foreach (var x in r.Rows) { <tr><th scope="row">@x.Label</th><td class="n">@Format.Number(x.Unweighted)</td><td class="n">@Format.Number(x.Target)</td><td class="n">@Format.Number(x.Weighted)</td><td class="n">@Format.Number(x.Weighted - x.Target)</td></tr> }
+</tbody></table></div></section>
+<section class="card pila3"><h2>Distribución de pesos</h2>
+<div class="grafico bajo" role="img" aria-label="Distribución de pesos por tramo" data-chart="@Ui.Data(new { type = "bars", labels = r.Histogram.Select(b => Format.Number(b.Start)), values = r.Histogram.Select(b => b.Cases) })"></div>
+<p class="cap">Casos por tramo de peso. Cada etiqueta es el inicio del tramo.</p></section>
+</div>
+}
+</div>
+</form>
+<form method="post" action="@root" id="usar" asp-antiforgery="true" hx-boost="true"><input type="hidden" name="metodo" value="@c.Method"><input type="hidden" name="minimo" value="@c.Rules.WeightMin.ToString(System.Globalization.CultureInfo.InvariantCulture)"><input type="hidden" name="maximo" value="@c.Rules.WeightMax.ToString(System.Globalization.CultureInfo.InvariantCulture)"><input type="hidden" name="iteraciones" value="@c.Rules.MaxIterations"><input type="hidden" name="convergencia" value="@c.Rules.Tolerance.ToString(System.Globalization.CultureInfo.InvariantCulture)"></form>

@@ -1,0 +1,67 @@
+@model DeliverablesPage
+@inject Shell Shell
+@inject PlatformStore Store
+@{
+    ViewData["Title"] = "Entregables"; ViewData["Activo"] = "entregables";
+    var study = Shell.Study!; var w = Shell.Wave!; var wave = Format.Wave(w); var root = $"/estudios/{study.Id}/olas/{wave}/entregables";
+    var s = Model.State; var ready = Store.CalculableWaves(study).Contains(w);
+    var kinds = Deliverables.For(study); var match = Model.Consistency.Count(c => c.Match && c.Complete);
+    var last = kinds.Select(k => Store.Deliverable(study, w, k.Kind).File).Where(f => f is not null).OrderByDescending(f => f!.CreatedAt).FirstOrDefault();
+}
+<div class="entre"><div class="pila gap4"><h1>Entregables</h1><p class="sub">@study.ClientName · @study.Name · Ola @wave</p></div>
+<div class="fila">
+<select class="inp" style="width: auto" aria-label="Ola" name="ola" hx-get="/estudios/@study.Id/ir-a-entregables" hx-push-url="true" hx-trigger="change">@foreach (var x in study.Waves.Reverse().Take(12)) {<option value="@Format.Wave(x.Wave)" selected="@(x.Wave == w)">Ola @Format.Wave(x.Wave)</option>}</select>
+<form method="post" action="@root/generar" asp-antiforgery="true" hx-boost="true"><button class="btn sec" disabled="@(!ready)">@(last is null ? "Generar todos" : "Regenerar todos")</button></form></div></div>
+@if (!ready) { <div class="aviso warning"><strong>La ola @wave todavía no se puede calcular.</strong><span>Falta @string.Join(" y ", Store.Blockers(study)).</span></div> }
+<div class="cols">
+<div class="pila3 c2">
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 42%">Entregable</th><th scope="col" class="n" style="width: 11%">Tamaño</th><th scope="col" style="width: 15%">Revisión</th><th scope="col" style="width: 32%">Acciones</th></tr></thead><tbody>
+@foreach (var k in kinds)
+{
+    var (file, status) = Store.Deliverable(study, w, k.Kind);
+    <tr><th scope="row"><label class="chk"><input type="checkbox" form="publicar" name="sel" value="@k.Kind" checked="@Model.Chosen.Contains(k.Kind)" hx-get="@root" hx-include="[name=sel]" hx-trigger="change"><span><strong class="fuerte">@k.Name</strong><br><span class="cap">@k.Description</span></span></label></th>
+    <td class="n">@(file is null ? "–" : Format.Bytes(file.Content.Length))</td><td>@Ui.Review(status)</td><td><div class="fila">
+    @if (file is not null)
+    {
+        <a class="btn sec mini" href="@root/archivo/@k.Kind">Abrir</a>
+        @if (status != ReviewStatus.Approved) { <form method="post" action="@root/revision" asp-antiforgery="true" hx-boost="true"><input type="hidden" name="tipo" value="@k.Kind">@if (status == ReviewStatus.Draft) {<button class="btn sec mini" name="estado" value="InReview">A revisión</button>} else {<button class="btn mini" name="estado" value="Approved">Aprobar</button>}</form> }
+    }
+    <form method="post" action="@root/generar" asp-antiforgery="true" hx-boost="true"><button class="btn quieto mini" name="tipo" value="@k.Kind" disabled="@(!ready)">@(file is null ? "Generar" : "Regenerar")</button></form></div></td></tr>
+}
+<tr><th scope="row"><span style="padding-left: 24px; display: block"><strong class="fuerte">Base procesada en SPSS</strong><br><span class="cap">Se habilita al confirmar los términos de uso del módulo SPSS I/O</span></span></th><td class="n">–</td><td>@Ui.Badge("neutral", "No disponible")</td><td></td></tr>
+</tbody></table></div>
+<section class="card pila3"><div class="entre"><h2>Mismo valor en todas las salidas</h2>@if (Model.Consistency.Count > 0) {@Ui.Badge(match == Model.Consistency.Count ? "success" : "warning", $"{match} de {Model.Consistency.Count} indicadores")}</div>
+@if (Model.Consistency.Count == 0) { <p class="muted">@(study.Module == StudyModule.BHT ? "La comparación de BHT corresponde a la fase 6." : "Genere los entregables para comparar sus valores.")</p> }
+else
+{
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 25%">Indicador</th><th scope="col" class="n">Excel</th><th scope="col" class="n">SPSS</th><th scope="col" class="n">HTML</th><th scope="col" class="n">PowerPoint</th><th scope="col">Resultado</th></tr></thead><tbody>
+@foreach (var c in Model.Consistency)
+{
+    string V(string? v) => v is null ? "–" : v + c.Unit;
+    <tr><th scope="row">@c.Name</th><td class="n">@V(c.Excel)</td><td class="n">–</td><td class="n">@V(c.Html)</td><td class="n">@V(c.Pptx)</td><td>@(c.Match ? Ui.Badge(c.Complete ? "success" : "neutral", c.Complete ? "Coincide" : "Coincide en parte") : Ui.Badge("danger", "Difiere o falta"))</td></tr>
+}
+</tbody></table></div>
+}
+<p class="cap">Los valores se leen de cada archivo ya generado. Si uno difiere, la publicación se bloquea.</p></section>
+<section class="card pila3"><h2>Base cliente en Excel</h2>
+<p>NOMBRE, TELEFONO y EMAIL quedan siempre fuera.</p>
+<p class="muted">Cada encabezado lleva el código de la pregunta. Incluye la hoja Diccionario. Tiene una fila por encuesta, por eso la supresión por base mínima no se aplica: requiere permiso explícito en cada publicación.</p></section>
+</div>
+<div class="pila3 c1">
+<form class="card pila3" id="publicar" method="post" action="@root/publicar" asp-antiforgery="true" hx-boost="true" data-confirm="Se publicará la ola @wave para @study.ClientName. ¿Continuar?"><h2>Publicar para @study.ClientName</h2>
+<p>@Model.Chosen.Count @(Model.Chosen.Count == 1 ? "entregable seleccionado" : "entregables seleccionados"). @{ var readers = PlatformStore.Users.Count(u => u.ClientId == study.ClientId); }@(readers == 0 ? "El cliente todavía no tiene usuarios." : readers == 1 ? "Un usuario del cliente los podrá ver y descargar." : $"{readers} usuarios del cliente los podrán ver y descargar.")</p>
+@if (Model.Obstacles.Count > 0) { <div class="aviso warning"><strong>Todavía no se puede publicar.</strong>@foreach (var o in Model.Obstacles) {<span>@o</span>}</div> }
+else { <div class="aviso success">Todo está aprobado, coincide y sus reglas están confirmadas.</div> }
+<div class="pila" style="gap: 0"><label class="chk"><input type="checkbox" name="baseCliente" value="true">Permitir descargar la base cliente</label><label class="chk"><input type="checkbox" name="verbatims" value="true" checked>Mostrar verbatims autorizados</label></div>
+<div class="campo"><label for="horas">Los enlaces de descarga vencen en</label><select id="horas" name="horas" class="inp"><option value="24">24 horas</option><option value="1">1 hora</option><option value="168">7 días</option></select></div>
+<button class="btn" disabled="@(Model.Obstacles.Count > 0)" style="align-self: flex-start">Publicar</button></form>
+<section class="card pila3"><h2>Olas publicadas</h2>
+@if (Model.Publications.Count == 0) { <p class="muted">Ninguna.</p> }
+@foreach (var p in Model.Publications) { <div class="entre corte8"><span><span class="mono">@Format.Wave(p.Wave)</span><br><span class="cap">@Format.Date(p.At), @p.By</span></span><form method="post" action="@root/despublicar" asp-antiforgery="true" hx-boost="true" data-confirm="El cliente dejará de ver la ola @Format.Wave(p.Wave). ¿Despublicar?"><button class="btn peligro mini" name="publicacion" value="@p.Id">Despublicar</button></form></div> }
+</section>
+<section class="card pila3"><h2>Cómo reproducir estos resultados</h2>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 38%">Elemento</th><th scope="col" style="width: 62%">Versión</th></tr></thead><tbody>
+<tr><th scope="row">Datos</th><td class="mono">v@(s.DataVersion)</td></tr><tr><th scope="row">Mapeo</th><td class="mono">v@(s.MappingVersion)</td></tr><tr><th scope="row">Peso</th><td class="mono">@s.WeightName</td></tr><tr><th scope="row">Reglas</th><td class="mono">v@(Store.RuleSetVersion)</td></tr><tr><th scope="row">Codificación</th><td class="mono">v@(s.CodingVersion)</td></tr><tr><th scope="row">Plan de tablas</th><td class="mono">v@(s.PlanVersion)</td></tr><tr><th scope="row">Código</th><td class="mono">motor @Store.EngineVersion</td></tr>
+@if (last is not null) { <tr><th scope="row">Clave</th><td class="mono" title="@last.RunKey">@last.RunKey[..12]…</td></tr><tr><th scope="row">Generado</th><td>@Format.DateTime(last.CreatedAt)</td></tr> }
+</tbody></table></div></section>
+</div></div>
