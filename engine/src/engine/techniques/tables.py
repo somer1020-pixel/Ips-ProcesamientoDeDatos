@@ -9,21 +9,37 @@ import polars as pl
 from ..core.bases import effective_base
 from ..core.rules import Rules
 from ..core.states import answered
+from ..core.study import SCALE7, SCALE_NPS, Cut
 from . import significance as sig
+
+
+def box_label(name: str, pair: tuple[int, int]) -> str:
+    return f"{name} {pair[1] - pair[0] + 1} Box ({Cut.text(pair)})"
+
+
+def groups(cut: Cut) -> tuple[list[int], list[int], list[int]]:
+    top, bottom = (list(range(lo, hi + 1)) for lo, hi in (cut.top, cut.bottom))
+    return top, [c for c in range(cut.low, cut.high + 1) if c not in top and c not in bottom], bottom
 
 
 def lines_for(question: dict[str, Any]) -> list[dict[str, Any]]:
     kind = question["kind"]
     code = lambda c, label=None: dict(label=label or str(c), kind="share", codes=[c])  # noqa: E731
-    if kind == "scale7":
-        return [dict(label="Top 2 Box (6-7)", kind="share", codes=[6, 7], net=True), code(7, question["top_label"]), code(6), code(5),
-                dict(label="Bottom 4 Box (1-4)", kind="share", codes=[1, 2, 3, 4], net=True),
-                dict(label=question["net_label"], kind="net", plus=[6, 7], minus=[1, 2, 3, 4], net=True),
+    if kind == "scale":
+        cut: Cut = question.get("cut", SCALE7)
+        top, middle, bottom = groups(cut)
+        return [dict(label=box_label("Top", cut.top), kind="share", codes=top, net=True), code(top[-1], question.get("top_label")),
+                *[code(c) for c in reversed(middle + top[:-1])],
+                dict(label=box_label("Bottom", cut.bottom), kind="share", codes=bottom, net=True),
+                dict(label=question["net_label"], kind="net", plus=top, minus=bottom, net=True),
                 dict(label="Media", kind="mean"), dict(label="Desviación estándar", kind="sd"), dict(label="Error estándar", kind="se")]
     if kind == "nps":
-        return [dict(label="Promotores (9-10)", kind="share", codes=[9, 10]), dict(label="Pasivos (7-8)", kind="share", codes=[7, 8]),
-                dict(label="Detractores (0-6)", kind="share", codes=list(range(7))),
-                dict(label="NPS", kind="net", plus=[9, 10], minus=list(range(7)), net=True)]
+        cut = question.get("cut", SCALE_NPS)
+        top, middle, bottom = groups(cut)
+        passive = [dict(label=f"Pasivos ({Cut.text((middle[0], middle[-1]))})", kind="share", codes=middle)] if middle else []
+        return [dict(label=f"Promotores ({Cut.text(cut.top)})", kind="share", codes=top), *passive,
+                dict(label=f"Detractores ({Cut.text(cut.bottom)})", kind="share", codes=bottom),
+                dict(label="NPS", kind="net", plus=top, minus=bottom, net=True)]
     return [code(c) for c in question["options"]]
 
 
@@ -31,7 +47,7 @@ class Column:
     def __init__(self, df: pl.DataFrame, question: dict[str, Any], weighted: bool):
         x = df[question["column"]].to_numpy()
         w = df["weight"].to_numpy() if weighted else np.ones(df.height)
-        keep = answered(x) if question["kind"] != "cat" else np.ones(len(x), dtype=bool)
+        keep = answered(x) if question["kind"] != "cat" else df[question["column"]].is_not_null().to_numpy()
         self.x, self.w = x[keep], w[keep]
         self.n, self.total = len(self.x), float(self.w.sum())
         self.eff = effective_base(self.w)

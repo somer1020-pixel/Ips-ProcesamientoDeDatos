@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from .. import __version__, service
 from ..exporters import catalog
+from ..readers.spss import study as real
 from ..techniques.weighting import WeightingError
 
 
@@ -74,6 +75,27 @@ def questions(study: str) -> dict[str, Any]:
 @app.get("/studies/{study}/open-text/{wave}")
 def open_text(study: str, wave: str, mode: str = "similar") -> dict[str, Any]:
     return service.open_text(study, wave, mode)
+
+
+@app.get("/studies/{study}/weight-options/{wave}")
+def weight_options(study: str, wave: str) -> dict[str, Any]:
+    return service.weight_options(study, wave)
+
+
+@app.post("/real/{study}/files/{file}")
+def import_file(study: str, file: str) -> dict[str, Any]:
+    return real.import_file(study, file)
+
+
+@app.delete("/real/{study}/files/{file}")
+def delete_file(study: str, file: str) -> dict[str, str]:
+    real.delete_file(study, file)
+    return {"status": "ok"}
+
+
+@app.post("/real/{study}/versions")
+def save_version(study: str, definition: real.Definition) -> dict[str, Any]:
+    return real.save(study, definition)
 
 
 @app.post("/weighting")

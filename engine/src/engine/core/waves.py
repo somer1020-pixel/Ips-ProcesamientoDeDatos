@@ -22,13 +22,13 @@ def resolve_period(available: list[str], wave: str, period: Period) -> list[str]
     return [w for w in available if end - span < month_index(w) <= end]
 
 
-def compare_questionnaires(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, str]]:
+def compare_questionnaires(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, Any]]:
     """Diferencias entre dos cuestionarios. La sugerencia nunca se aplica sola."""
-    out: list[dict[str, str]] = []
+    out: list[dict[str, Any]] = []
 
-    def add(kind: str, title: str, before: str, now: str, suggestion: str, note: str) -> None:
-        key = f"{kind}:{before}:{now}"
-        out.append(dict(key=key, kind=kind, title=title, before=before, now=now, suggestion=suggestion, note=note))
+    def add(names: list[str], kind: str, title: str, before: str, now: str, suggestion: str, note: str) -> None:
+        key = f"{kind}:{'+'.join(names)}:{before}:{now}"
+        out.append(dict(key=key, kind=kind, title=title, before=before, now=now, suggestion=suggestion, note=note, names=names))
 
     old_q, new_q = old["questions"], new["questions"]
     gone = [k for k in old_q if k not in new_q]
@@ -45,28 +45,28 @@ def compare_questionnaires(old: dict[str, Any], new: dict[str, Any]) -> list[dic
             continue
         o, n = old_q[k], new_q[k]
         if o.get("scale") != n.get("scale"):
-            add("scale_changed", "Escala modificada", f"{k} {o['text']}, escala {o['scale']}",
+            add([k], "scale_changed", "Escala modificada", f"{k} {o['text']}, escala {o['scale']}",
                 f"{k} {n['text']}, escala {n['scale']}", "New", "nueva. El cambio de escala marca un quiebre de serie.")
         elif o.get("options") != n.get("options"):
             fmt = lambda q: ", ".join(f"{c} = {t}" for c, t in q["options"].items())  # noqa: E731
-            add("codes_changed", "Códigos cambiados", f"{k}: {fmt(o)}", f"{k}: {fmt(n)}", "Recode",
+            add([k], "codes_changed", "Códigos cambiados", f"{k}: {fmt(o)}", f"{k}: {fmt(n)}", "Recode",
                 "recodificar. Las mismas opciones llevan otro código.")
         elif o["text"] != n["text"]:
-            add("text_changed", "Texto modificado", o["text"], n["text"], "", "revisar. El texto puede cambiar el resultado.")
+            add([k], "text_changed", "Texto modificado", o["text"], n["text"], "", "revisar. El texto puede cambiar el resultado.")
     for code, name in new["brands"].items():
         if code not in old["brands"]:
-            add("brand_added", "Marca agregada", "Sin registro", f"{name}, código maestro {code}", "New",
+            add([code], "brand_added", "Marca agregada", "Sin registro", f"{name}, código maestro {code}", "New",
                 "nueva. En las olas anteriores figura como «No se preguntó».")
     for code, name in old["brands"].items():
         if code not in new["brands"]:
-            add("brand_removed", "Marca retirada", f"{name}, código maestro {code}", "Sin registro", "Discontinued",
+            add([code], "brand_removed", "Marca retirada", f"{name}, código maestro {code}", "Sin registro", "Discontinued",
                 "discontinuada. La historia se conserva.")
     for a, b in renamed.items():
-        add("renamed", "Variable renombrada", a, b, "Equivalent", "equivalente. Texto y opciones idénticos.")
+        add([a, b], "renamed", "Variable renombrada", a, b, "Equivalent", "equivalente. Texto y opciones idénticos.")
     for a in gone:
         if a not in renamed:
-            add("question_removed", "Pregunta eliminada", f"{a} {old_q[a]['text']}", "Sin registro", "Discontinued", "discontinuada.")
+            add([a], "question_removed", "Pregunta eliminada", f"{a} {old_q[a]['text']}", "Sin registro", "Discontinued", "discontinuada.")
     for b in added:
         if b not in renamed.values():
-            add("question_added", "Pregunta agregada", "Sin registro", f"{b} {new_q[b]['text']}", "New", "nueva.")
+            add([b], "question_added", "Pregunta agregada", "Sin registro", f"{b} {new_q[b]['text']}", "New", "nueva.")
     return out

@@ -3,7 +3,7 @@
 import hashlib
 from typing import Any
 
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process
 
 from ..core.mapping import normalize
 
@@ -34,23 +34,31 @@ def suggest_code(text: str) -> tuple[int | None, int]:
     return (best, round(score)) if score >= SUGGESTION_THRESHOLD else (None, 0)
 
 
-def group(texts: list[str], mode: str = "similar", threshold: int = 85) -> list[dict[str, Any]]:
+def group(texts: list[str], mode: str = "similar", threshold: int = 85, suggest: bool = True) -> list[dict[str, Any]]:
     """mode: similar, identical (ignora mayúsculas, tildes y signos) o none (texto exacto)."""
     counts: dict[str, int] = {}
     for t in texts:
         if t:
             counts[t] = counts.get(t, 0) + 1
     clusters: list[dict[str, Any]] = []
+    exact: dict[str, int] = {}
+    keys: list[str] = []
     for text, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
         plain = text if mode == "none" else normalize(text)
-        hit = next((c for c in clusters if c["plain"] == plain or (mode == "similar" and fuzz.token_sort_ratio(c["plain"], plain) >= threshold)), None)
-        if hit:
+        key = " ".join(sorted(plain.split()))
+        at = exact.get(plain)
+        if at is None and mode == "similar" and (best := process.extractOne(key, keys, scorer=fuzz.ratio, score_cutoff=threshold)):
+            at = best[2]
+        if at is not None:
+            hit = clusters[at]
             hit["texts"].append(text)
             hit["cases"] += count
         else:
+            exact[plain] = len(clusters)
+            keys.append(key)
             clusters.append(dict(plain=plain, texts=[text], cases=count))
     out = []
     for c in sorted(clusters, key=lambda c: -c["cases"]):
-        code, similarity = suggest_code(c["texts"][0])
+        code, similarity = suggest_code(c["texts"][0]) if suggest else (None, 0)
         out.append(dict(id=hashlib.sha256(c["plain"].encode()).hexdigest()[:12], texts=c["texts"], cases=c["cases"], suggested=code, similarity=similarity))
     return out

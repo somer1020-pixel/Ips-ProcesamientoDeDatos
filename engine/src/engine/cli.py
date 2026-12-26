@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Literal
 
@@ -46,7 +47,7 @@ def run(path: Path) -> int:
         shutil.rmtree(temporary, ignore_errors=True)
         temporary.mkdir(parents=True)
         result = service.banner_tables(request, lambda done, total: emit(type="progress", done=done, total=total))
-        content = catalog.write_tables(result["tables"], request.wave)
+        content = catalog.write_tables(result["tables"], request.wave, service.dataset(request.study).synthetic)
         (temporary / "tablas.xlsx").write_bytes(content)
         (temporary / "result.json").write_text(json.dumps(result, ensure_ascii=False), "utf-8")
         output.mkdir(parents=True, exist_ok=True)
@@ -69,7 +70,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="engine")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run").add_argument("job", type=Path)
-    commands.add_parser("serve").add_argument("--port", type=int, default=8765)
+    serve = commands.add_parser("serve")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--with-parent", action="store_true", help="Termina cuando se cierra la entrada estándar: así no queda un motor huérfano.")
     commands.add_parser("schema")
     args = parser.parse_args()
     if args.command == "run":
@@ -79,6 +82,8 @@ def main() -> None:
         return
     if not os.environ.get("ENGINE_KEY"):
         sys.exit("Falta la variable ENGINE_KEY.")
+    if args.with_parent:
+        threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()
     import uvicorn
 
     uvicorn.run("engine.api.app:app", host="127.0.0.1", port=args.port, log_level="warning")

@@ -1,0 +1,234 @@
+"""Archivos SPSS con casos inventados. Las cifras esperadas se calcularon a mano, fuera del motor."""
+
+import datetime as dt
+import io
+import json
+
+import openpyxl
+import polars as pl
+import pyreadstat
+import pytest
+from engine.api.app import app
+from engine.exporters import catalog
+from engine.readers.spss import study as real
+from engine.readers.spss.suggest import short_names
+from fastapi.testclient import TestClient
+
+KEY = {"X-Engine-Key": "clave-de-prueba-larga"}
+STUDY = "0123456789abcdef"
+ENDS = {1.0: "Muy insatisfecho", 7.0: "Muy satisfecho", 99.0: "No sabe / No responde"}
+
+
+@pytest.fixture
+def api(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENGINE_KEY", KEY["X-Engine-Key"])
+    monkeypatch.setenv("ENGINE_DATA", str(tmp_path))
+    return TestClient(app, headers=KEY, raise_server_exceptions=False)
+
+
+def cases(n: int = 100) -> dict[str, list]:
+    """100 casos: 50 con 7, 10 con 6, 15 con 5, 20 con 3 y 5 con 99. NPS: 40 con 10, 30 con 8, 20 con 6 y 10 vacíos."""
+    return dict(FOLIO=[float(i + 1) for i in range(n)], FECHA=[dt.date(2026, 11, 1 + i % 28) for i in range(n)],
+                NOMBRE_CLIENTE=[f"Persona inventada {i}" for i in range(n)], FONO=[912345000.0 + i for i in range(n)],
+                P1=([7.0] * 50 + [6.0] * 10 + [5.0] * 15 + [3.0] * 20 + [99.0] * 5)[:n], P2=([10.0] * 40 + [8.0] * 30 + [6.0] * 20 + [None] * 10)[:n],
+                P4_1=[float(1 + i % 7) for i in range(n)], P4_2=[float(7 - (i * 3) % 7) for i in range(n)],
+                D1=[1.0 if i % 2 else 2.0 for i in range(n)], D2=[1.0 + i % 3 for i in range(n)], REGALO=[1.0 + i % 2 for i in range(n)],
+                POND=[1.0] * n, COMENT=[["Muy buena atención", "Llámenme al +56 9 1234 5678", ""][i % 3] for i in range(n)])
+
+
+LABELS = dict(FOLIO="Folio de la encuesta", FECHA="Fecha de la entrevista", NOMBRE_CLIENTE="Nombre", FONO="Teléfono", P1="Satisfacción general con el servicio",
+              P2="¿Qué tan probable es que recomiende la empresa?", P4_1="Satisfacción con: el tiempo de espera", P4_2="Satisfacción con: la amabilidad del personal",
+              D1="Sexo", D2="Zona", REGALO="¿Recibió un regalo?", POND="Ponderador", COMENT="Comentarios sobre su experiencia")
+VALUES = dict(P1=ENDS, P4_1=ENDS, P4_2=ENDS, D1={1.0: "Hombre", 2.0: "Mujer"}, D2={1.0: "Norte", 2.0: "Centro", 3.0: "Sur"}, REGALO={1.0: "Sí", 2.0: "No"})
+
+
+def upload(api, tmp_path, file: str, data: dict, labels=None, values=None, zsav=False, **extra) -> dict:
+    folder = tmp_path / "studies" / STUDY / "files" / file
+    folder.mkdir(parents=True)
+    path = folder / ("original.zsav" if zsav else "original.sav")
+    pyreadstat.write_sav(pl.DataFrame(data), str(path), column_labels=labels or LABELS, variable_value_labels={k: v for k, v in (values or VALUES).items() if k in data}, compress=zsav, **extra)
+    r = api.post(f"/real/{STUDY}/files/{file}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def approve(suggested: dict, **changes) -> list[dict]:
+    out = []
+    for v in suggested["variables"]:
+        if not v["personal"]:
+            out.append(dict(name=v["name"], alias=v["alias"], concept=v["concept"], low=v["low"], high=v["high"]) | changes.get(v["name"], {}))
+    return out
+
+
+def save(api, variables: list[dict], waves: list[dict], changes=()):
+    return api.post(f"/real/{STUDY}/versions", json=dict(waves=waves, variables=variables, changes=list(changes)))
+
+
+F1, F2 = "a" * 16, "b" * 16
+
+
+@pytest.fixture
+def one(api, tmp_path):
+    s = upload(api, tmp_path, F1, cases())
+    r = save(api, approve(s), [dict(wave="202611", file=F1)])
+    assert r.status_code == 200, r.text
+    return s, r.json()
+
+
+def test_suggestions_follow_labels_names_and_scales(one):
+    found = {v["name"]: v for v in one[0]["variables"]}
+    assert {k: found[k]["concept"] for k in ("FOLIO", "FECHA", "P1", "P2", "P4_1", "P4_2", "D1", "D2", "REGALO", "POND", "COMENT")} == {
+        "FOLIO": "core.id", "FECHA": "core.date", "P1": "cex.satisfaction_overall", "P2": "cex.nps", "P4_1": "cex.attribute", "P4_2": "cex.attribute",
+        "D1": "class.sex", "D2": "class.zone", "REGALO": None, "POND": "core.weight", "COMENT": "cex.verbatim"}
+    assert (found["P1"]["low"], found["P1"]["high"], found["P2"]["low"], found["P2"]["high"]) == (1, 7, 0, 10)
+    assert (found["P4_1"]["alias"], found["P4_2"]["alias"]) == ("El tiempo de espera", "La amabilidad del personal")
+    assert found["NOMBRE_CLIENTE"]["personal"] and found["FONO"]["personal"]
+
+
+def test_indicators_match_hand_calculation(api, one):
+    d = api.post("/cex", json=dict(study=one[1]["key"], waves=["202611"], wave="202611")).json()
+    c = d["cards"]
+    assert c["csat"]["n"] == 95 and c["csat"]["top"] == pytest.approx(100 * 60 / 95) and c["net"]["net"] == pytest.approx(100 * (60 - 20) / 95)
+    assert c["csat"]["mean"] == pytest.approx((50 * 7 + 10 * 6 + 15 * 5 + 20 * 3) / 95)
+    assert c["nps"]["n"] == 90 and c["nps"]["net"] == pytest.approx(100 * (40 - 20) / 90)
+    assert "ces" not in c and d["by_channel"] == [] and [z["name"] for z in d["by_zone"]] == ["Norte", "Centro", "Sur"]
+    assert d["about"]["synthetic"] is False
+
+
+def test_personal_data_is_never_copied(api, one, tmp_path):
+    folder = tmp_path / "studies" / STUDY
+    assert {"NOMBRE_CLIENTE", "FONO"}.isdisjoint(pl.read_parquet(folder / "files" / F1 / "responses.parquet").columns)
+    q = dict(study=one[1]["key"], waves=["202611"], wave="202611", questions=["P1", "P2", "REGALO"], banners=["sex", "v:REGALO"])
+    outputs = {k: api.post(f"/exports/{k}", json=q) for k in catalog.EXPORTERS}
+    assert all(r.status_code == 200 for r in outputs.values())
+    text = json.dumps([[str(c) for c in row] for k in ("excel_client", "excel_tables") for s in openpyxl.load_workbook(io.BytesIO(outputs[k].content), read_only=True)
+                       for row in s.iter_rows(values_only=True)]) + outputs["html"].text
+    assert "Persona inventada" not in text and "912345" not in text and "sintéticos" not in text and "Llámenme" not in text
+    groups = api.get(f"/studies/{one[1]['key']}/open-text/202611").json()["groups"]
+    assert "1234" not in json.dumps(groups) and all(g["suggested"] is None for g in groups)
+    import base64
+    rows = api.post("/consistency", json=dict(query=dict(study=one[1]["key"], waves=["202611"], wave="202611"),
+                    files={k: base64.b64encode(outputs[k].content).decode() for k in ("excel_tables", "html", "pptx")})).json()
+    assert [r["name"] for r in rows] == ["NPS", "CSAT, Top 2 Box", "Satisfacción neta"] and all(r["match"] and r["complete"] for r in rows)
+
+
+def test_own_variable_is_a_question_and_a_banner(api, one):
+    q = dict(study=one[1]["key"], waves=["202611"], wave="202611", questions=["REGALO", "P1"], banners=["v:REGALO"])
+    t = api.post("/tables", json=q).json()["tables"]
+    assert [c["value"] for c in (r["cells"][0] for r in t[0]["rows"])] == pytest.approx([50, 50])
+    assert [c["n"] for c in t[0]["columns"]] == [100, 50, 50]
+
+
+def test_problems_block_the_wave(api, tmp_path):
+    data = cases() | {"FOLIO": [1.0, 1.0, None, *[float(i) for i in range(3, 100)]], "POND": [0.0, *[1.0] * 99]}
+    s = upload(api, tmp_path, F1, data)
+    r = save(api, approve(s), [dict(wave="202611", file=F1)]).json()
+    assert r["waves"][0]["blocking"] == 3 and r["waves"][0]["duplicates"] == ["1"]
+    report = api.get(f"/studies/{r['key']}/validation/202611").json()
+    assert {c["name"] for c in report["checks"] if c["severity"] == "blocking"} == {"ID vacío", "ID duplicados", "Peso del archivo"}
+    kept = save(api, approve(s), [dict(wave="202611", file=F1, keep_first=True)]).json()
+    assert kept["waves"][0]["cases"] == 99 and kept["waves"][0]["blocking"] == 2
+
+
+def test_missing_identifier_blocks(api, one):
+    variables = [v for v in approve(one[0]) if v["name"] != "FOLIO"]
+    assert save(api, variables, [dict(wave="202611", file=F1)]).json()["waves"][0]["blocking"] == 1
+
+
+def test_scales_without_a_definition_need_explicit_cuts(api, tmp_path):
+    data = cases() | {"P1": [float(1 + i % 5) for i in range(100)]}
+    s = upload(api, tmp_path, F1, data, values=VALUES | {"P1": {1.0: "Muy malo", 5.0: "Muy bueno"}})
+    waves = [dict(wave="202611", file=F1)]
+    r = save(api, approve(s), waves)
+    assert r.status_code == 422 and "cortes" in r.json()["detail"]
+    key = save(api, approve(s, P1=dict(top=[4, 5], bottom=[1, 2])), waves).json()["key"]
+    c = api.post("/cex", json=dict(study=key, waves=["202611"], wave="202611")).json()["cards"]
+    assert c["csat"]["top"] == pytest.approx(40) and c["net"]["net"] == pytest.approx(0)
+    # Escala invertida: 1 es la mejor nota.
+    key = save(api, approve(s, P1=dict(top=[1, 1], bottom=[4, 5], reverse=True)), waves).json()["key"]
+    c = api.post("/cex", json=dict(study=key, waves=["202611"], wave="202611")).json()["cards"]
+    assert c["csat"]["top"] == pytest.approx(20) and c["csat"]["bottom"] == pytest.approx(40)
+    assert save(api, approve(s, P1=dict(top=[4, 5], bottom=[3, 4])), waves).status_code == 422
+
+
+def test_unlabeled_special_code_is_proposed_and_never_counts(api, tmp_path):
+    data = cases() | {"P4_1": [99.0] * 30 + [7.0] * 35 + [1.0] * 35}
+    s = upload(api, tmp_path, F1, data, values=VALUES | {"P4_1": {1.0: "Muy malo", 7.0: "Muy bueno"}})
+    v = next(v for v in s["variables"] if v["name"] == "P4_1")
+    assert v["suspects"] == ["99"] and (v["low"], v["high"]) == (1, 7)
+    loose = save(api, approve(s), [dict(wave="202611", file=F1)]).json()
+    assert loose["waves"][0]["blocking"] == 1  # 30% fuera de escala: hay que decidir
+    r = save(api, approve(s, P4_1=dict(missing=[99])), [dict(wave="202611", file=F1)]).json()
+    assert r["waves"][0]["blocking"] == 0
+    a = api.post("/cex", json=dict(study=r["key"], waves=["202611"], wave="202611")).json()["attributes"][0]
+    assert a["n"] == 70 and a["top"] == pytest.approx(50)
+
+
+def test_user_missing_and_zsav(api, tmp_path):
+    s = upload(api, tmp_path, F1, cases() | {"P2": [10.0] * 60 + [97.0] * 40}, zsav=True, missing_ranges={"P2": [{"lo": 97, "hi": 99}]})
+    r = save(api, approve(s), [dict(wave="202611", file=F1)]).json()
+    c = api.post("/cex", json=dict(study=r["key"], waves=["202611"], wave="202611")).json()["cards"]["nps"]
+    assert c["n"] == 60 and c["net"] == pytest.approx(100)
+
+
+def test_second_wave_rename_recode_and_scale(api, tmp_path):
+    first = upload(api, tmp_path, F1, cases())
+    data = cases() | {"FECHA": [dt.date(2026, 12, 5)] * 100, "D1": [2.0 if i % 2 else 1.0 for i in range(100)]}
+    data["P2_NUEVA"] = data.pop("P2")
+    labels = {**LABELS, "P2_NUEVA": LABELS["P2"]}
+    values = VALUES | {"D1": {1.0: "Mujer", 2.0: "Hombre"}}
+    upload(api, tmp_path, F2, data, labels=labels, values=values)
+    waves = [dict(wave="202611", file=F1), dict(wave="202612", file=F2)]
+    r = save(api, approve(first), waves).json()
+    found = {c["kind"]: c for c in api.get(f"/studies/{r['key']}/wave-changes").json()["changes"]}
+    assert set(found) == {"renamed", "codes_changed"}
+    done = [dict(wave="202612", kind=c["kind"], names=c["names"], resolution=c["suggestion"]) for c in found.values()]
+    r = save(api, approve(first), waves, done).json()
+    assert api.get(f"/studies/{r['key']}/wave-changes").json()["changes"] == []
+    q = dict(study=r["key"], waves=["202611", "202612"], wave="202612")
+    d = api.post("/cex", json=q).json()
+    assert d["cards"]["nps"]["n"] == 90 and d["cards"]["nps"]["delta"]["difference"] == pytest.approx(0)
+    t = api.post("/tables", json=q | dict(questions=["D1"], banners=[])).json()["tables"][0]
+    assert [x["label"] for x in t["rows"]] == ["Hombre", "Mujer"] and [c["n"] for c in t["columns"]] == [100]
+    # Declararla nueva deja la ola anterior como «no se preguntó», nunca 0%.
+    r = save(api, approve(first), waves, [dict(wave="202612", kind="text_changed", names=["P1"], resolution="New"), *done]).json()
+    trend = api.post("/cex", json=q | dict(study=r["key"])).json()["trend"]
+    assert trend[0]["top"] is None and trend[1]["top"] is not None
+    bad = save(api, approve(first), waves, [dict(wave="202612", kind="scale_changed", names=["P1"], resolution="Recode")])
+    assert bad.status_code == 422
+
+
+def test_weights_use_targets_from_the_person(api, one):
+    base = dict(study=one[1]["key"], wave="202611")
+    assert api.post("/weighting", json=base | dict(method="rim")).status_code == 422
+    r = api.post("/weighting", json=base | dict(method="rim", targets={"Sexo": {"Hombre": 40, "Mujer": 60}})).json()
+    assert r["diagnostics"]["converged"] and [x["weighted"] for x in r["rows"]] == pytest.approx([40, 60])
+    cells = api.get(f"/studies/{base['study']}/weight-options/202611").json()
+    assert [v["name"] for v in cells["variables"]] == ["Sexo", "Zona"] and cells["has_weight"]
+    assert api.post("/weighting", json=base | dict(method="none")).json()["diagnostics"]["efficiency"] == pytest.approx(100)
+
+
+@pytest.mark.parametrize("path", ["/real/../x/files/" + F1, f"/real/{STUDY}/files/..", "/real/zz/files/" + F1, f"/real/{STUDY}/files/" + "c" * 16])
+def test_paths_cannot_leave_the_folder(api, path):
+    assert api.post(path).status_code in (404, 405, 422)
+
+
+def test_unreadable_file_is_a_clear_error(api, tmp_path):
+    folder = tmp_path / "studies" / STUDY / "files" / F1
+    folder.mkdir(parents=True)
+    (folder / "original.sav").write_bytes(b"$FL2" + b"\0" * 400)
+    r = api.post(f"/real/{STUDY}/files/{F1}")
+    assert r.status_code == 422 and "SPSS" in r.json()["detail"]
+    assert api.get(f"/studies/r{STUDY}.{'0' * 16}/overview").status_code == 404
+
+
+def test_same_definition_gives_the_same_key(api, one):
+    again = save(api, approve(one[0]), [dict(wave="202611", file=F1)]).json()
+    assert again["key"] == one[1]["key"]
+    real._built.clear()
+    assert api.get(f"/studies/{again['key']}/overview").json()["waves"][0]["cases"] == 100
+
+
+def test_short_names_keep_whole_words():
+    assert short_names(["Nota al local", "Nota al personal"]) == ["Local", "Personal"]
+    assert short_names(["Igual", "Igual"]) == ["Igual", "Igual"]

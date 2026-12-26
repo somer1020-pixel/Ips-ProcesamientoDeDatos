@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 from collections.abc import Callable
 from datetime import date
 from html import escape
@@ -17,8 +18,9 @@ from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.util import Pt
 
 from .. import service
-from ..core.states import NO_ANSWER, NOT_APPLICABLE
-from ..readers.synthetic import data as syn
+from ..core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
+from ..core.study import Dataset
+from ..techniques.tables import box_label
 
 NAVY, TEAL, BLUE, CONTEXT, MUTED = "#121b5a", "#14a19e", "#3346b8", "#a3a9c2", "#585f7d"
 MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
@@ -34,12 +36,17 @@ def month(wave: str) -> str:
 
 
 def excel_tables(req: service.TablesRequest) -> bytes:
-    return write_tables(service.banner_tables(req)["tables"], req.wave)
+    return write_tables(service.banner_tables(req)["tables"], req.wave, service.dataset(req.study).synthetic)
 
 
-def write_tables(tables: list[dict[str, Any]], wave: str) -> bytes:
+def sheet_name(position: int, question: str) -> str:
+    """Excel admite 31 caracteres y prohíbe algunos signos."""
+    return f"T{position} {re.sub(r"[\[\]:*?/\\']", "_", question)[:26]}"
+
+
+def write_tables(tables: list[dict[str, Any]], wave: str, synthetic: bool = True) -> bytes:
     buffer = io.BytesIO()
-    book = xlsxwriter.Workbook(buffer, {"in_memory": True})
+    book = xlsxwriter.Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
     head = book.add_format({"bold": True, "bg_color": NAVY, "font_color": "white", "text_wrap": True, "align": "center", "valign": "vcenter"})
     base, bold = book.add_format({"num_format": "#,##0", "font_color": MUTED}), book.add_format({"bold": True})
     title = book.add_format({"bold": True, "font_size": 14, "font_color": NAVY})
@@ -47,9 +54,9 @@ def write_tables(tables: list[dict[str, Any]], wave: str) -> bytes:
     number = {(d, b): book.add_format({"num_format": "0.0" if d == 1 else "0.00", "bold": b}) for d in (1, 2) for b in (True, False)}
     index = book.add_worksheet("Índice")
     index.set_column(0, 0, 60)
-    index.write(0, 0, f"Tablas de banner · ola {wave[:4]}-{wave[4:]} · datos sintéticos", title)
+    index.write(0, 0, f"Tablas de banner · ola {wave[:4]}-{wave[4:]}{" · datos sintéticos" if synthetic else ""}", title)
     for i, table in enumerate(tables):
-        name = f"T{i + 1} {table['id']}"
+        name = sheet_name(i + 1, table["id"])
         index.write_url(i + 2, 0, f"internal:'{name}'!A1", string=table["title"])
         sheet = book.add_worksheet(name)
         sheet.set_column(0, 0, 30)
@@ -88,13 +95,13 @@ def excel_client(q: service.Query) -> bytes:
     """Una fila por encuestado, sin datos personales. Requiere permiso por publicación."""
     ds = service.dataset(q.study)
     df = service.responses(q).filter(pl.col("wave") == q.wave)
-    variables = [v for v in syn.variables(ds.spec.module) if v["name"] not in syn.PII]
+    variables = [v for v in ds.variables if ds.synthetic or v.kind != "text"]
     buffer = io.BytesIO()
     book = xlsxwriter.Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
     head = book.add_format({"bold": True, "bg_color": NAVY, "font_color": "white", "text_wrap": True})
     sheet, words = book.add_worksheet("Base"), book.add_worksheet("Diccionario")
-    texts = {NO_ANSWER: "No sabe o no responde", NOT_APPLICABLE: "No aplica"}
-    columns = [("ID", "Identificador", "id"), ("OLA", "Ola", "wave"), *[(v["name"], v["label"], v["column"]) for v in variables], ("PESO", "Peso rim", "weight")]
+    texts = {NO_ANSWER: "No sabe o no responde", NOT_APPLICABLE: "No aplica", NOT_ASKED: "No se preguntó"}
+    columns = [("ID", "Identificador", "id"), ("OLA", "Ola", "wave"), *[(v.name, v.label, v.column) for v in variables], ("PESO", "Peso usado", "weight")]
     for c, (name, label, col) in enumerate(columns):
         sheet.write(0, c, f"{label} ({name})", head)
         for r, value in enumerate(df[col].to_list()):
@@ -157,51 +164,71 @@ def _chart(slide, kind, data, box, colors: list[str], point: tuple[int, str] | N
 def powerpoint(q: service.Query) -> bytes:
     deck = Presentation()
     deck.slide_width, deck.slide_height = Pt(960), Pt(540)
-    module = service.dataset(q.study).spec.module
+    module = service.dataset(q.study).module
     (_cex_slides if module == "CEX" else _bht_slides)(deck, q)
     buffer = io.BytesIO()
     deck.save(buffer)
     return buffer.getvalue()
 
 
+def indicators(ds: Dataset) -> list[tuple[str, str, str, str]]:
+    """Clave, nombre, medida y unidad de los indicadores que el estudio puede calcular."""
+    out = []
+    if "nps" in ds.cuts:
+        out.append(("nps", "NPS", "net", ""))
+    if "sat" in ds.cuts:
+        low, high = ds.cuts["sat"].top
+        out += [("csat", f"CSAT, Top {high - low + 1} Box", "top", "%"), ("net", "Satisfacción neta", "net", "")]
+    if "ces" in ds.cuts:
+        out.append(("ces", "CES, favorable", "top", "%"))
+    return out
+
+
 def _cex_slides(deck, q: service.Query) -> None:
+    ds = service.dataset(q.study)
     d = service.cex_dashboard(q)
-    cards = d["cards"]
+    cards, shown = d["cards"], indicators(ds)
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     _rect(slide, 0, 0, 1280, 12, NAVY)
-    nps, change = cards["nps"], cards["nps"].get("delta")
-    if nps["suppressed"]:
-        _text(slide, 56, 48, 1160, 60, "Base insuficiente para mostrar el NPS", 34, True)
-        return
-    headline = f"El NPS llega a {es(nps['net'])} en {month(q.wave)}"
-    if change:
-        headline += f", {es(abs(change['difference']))} puntos {'más' if change['difference'] >= 0 else 'menos'} que en la ola anterior"
-    _text(slide, 56, 48, 1160, 100, headline, 34, True)
-    last = [t for t in d["trend"] if t["nps"] is not None][-6:]
-    data = CategoryChartData(number_format="0.0")
-    data.categories = [month(t["wave"]) for t in last]
-    data.add_series("NPS", [t["nps"] for t in last])
-    _chart(slide, XL_CHART_TYPE.COLUMN_CLUSTERED, data, (56, 160, 760, 470), [CONTEXT], (len(last) - 1, BLUE))
-    levels = {95: "La diferencia es significativa al 95%.", 90: "La diferencia es significativa al 90% y no al 95%.", 0: "La diferencia no es significativa."}
-    blocks = [(f"{es(nps['top'])}%", "Promotores, notas 9 y 10"), (f"{es(nps['bottom'])}%", "Detractores, notas 0 a 6"), ("", levels[change["level"]] if change else "Sin ola anterior.")]
-    for i, (big, small) in enumerate(blocks):
-        y = 220 + i * 120
-        _rect(slide, 864, y, 360, 2, TEAL)
-        if big:
-            _text(slide, 856, y + 8, 368, 44, big, 32, True)
-        _text(slide, 856, y + (52 if big else 8), 368, 50, small, 18, color=MUTED if big else "#151a3d")
-    _text(slide, 56, 650, 1160, 40, f"Base: {es(d['cases'], 0)} casos, efectiva {es(d['effective'], 0)}. Datos sintéticos ponderados. Texto automático en borrador.", 16, color=MUTED)
+    key = "nps" if "nps" in cards else shown[0][0]
+    _, name, field, unit = next(i for i in shown if i[0] == key)
+    lead, change = cards[key], cards[key].get("delta")
+    if lead["suppressed"]:
+        _text(slide, 56, 48, 1160, 60, f"Base insuficiente para mostrar {name}", 34, True)
+    else:
+        headline = f"El {name} llega a {es(lead[field])}{unit} en {month(q.wave)}" if key != "net" else f"La satisfacción neta llega a {es(lead[field])}"
+        if change:
+            headline += f", {es(abs(change['difference']))} puntos {'más' if change['difference'] >= 0 else 'menos'} que en la ola anterior"
+        _text(slide, 56, 48, 1160, 100, headline, 34, True)
+        series = "nps" if key == "nps" else "top"
+        last = [t for t in d["trend"] if t[series] is not None][-6:]
+        if last and key != "ces":
+            data = CategoryChartData(number_format="0.0")
+            data.categories = [month(t["wave"]) for t in last]
+            data.add_series(name, [t[series] for t in last])
+            _chart(slide, XL_CHART_TYPE.COLUMN_CLUSTERED, data, (56, 160, 760, 470), [CONTEXT], (len(last) - 1, BLUE))
+        levels = {95: "La diferencia es significativa al 95%.", 90: "La diferencia es significativa al 90% y no al 95%.", 0: "La diferencia no es significativa."}
+        cut = ds.cuts["nps" if key == "nps" else "ces" if key == "ces" else "sat"]
+        blocks = [(f"{es(lead['top'])}%", f"{'Promotores, notas' if key == 'nps' else 'Notas'} {cut.text(cut.top)}")]
+        if key != "ces":
+            blocks.append((f"{es(lead['bottom'])}%", f"{'Detractores, notas' if key == 'nps' else 'Notas'} {cut.text(cut.bottom)}"))
+        blocks.append(("", levels[change["level"]] if change else "Sin ola anterior."))
+        for i, (big, small) in enumerate(blocks):
+            y = 220 + i * 120
+            _rect(slide, 864, y, 360, 2, TEAL)
+            if big:
+                _text(slide, 856, y + 8, 368, 44, big, 32, True)
+            _text(slide, 856, y + (52 if big else 8), 368, 50, small, 18, color=MUTED if big else "#151a3d")
+        origin = "Datos sintéticos ponderados. " if ds.synthetic else ""
+        _text(slide, 56, 650, 1160, 40, f"Base: {es(d['cases'], 0)} casos, efectiva {es(d['effective'], 0)}. {origin}Texto automático en borrador.", 16, color=MUTED)
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     _rect(slide, 0, 0, 1280, 12, NAVY)
     _text(slide, 56, 48, 1160, 60, "Indicadores de la ola", 34, True)
-    for i, (key, name, field, unit) in enumerate(INDICATORS):
+    for i, (key, name, field, unit) in enumerate(shown):
         c = cards[key]
         _rect(slide, 56 + i * 295, 220, 270, 2, TEAL)
         _text(slide, 48 + i * 295, 230, 280, 40, name, 18, color=MUTED)
         _text(slide, 48 + i * 295, 270, 280, 70, "*" if c["suppressed"] else es(c[field]) + unit, 44, True)
-
-
-INDICATORS = [("nps", "NPS", "net", ""), ("csat", "CSAT, Top 2 Box", "top", "%"), ("net", "Satisfacción neta", "net", ""), ("ces", "CES, favorable", "top", "%")]
 
 
 def _bht_slides(deck, q: service.Query) -> None:
@@ -224,27 +251,26 @@ def _bht_slides(deck, q: service.Query) -> None:
 
 def html_offline(q: service.Query) -> bytes:
     """Un archivo sin internet. Solo combinaciones ya calculadas y con supresión; ninguna respuesta individual."""
-    if service.dataset(q.study).spec.module != "CEX":
+    ds = service.dataset(q.study)
+    if ds.module != "CEX":
         raise ValueError("El dashboard sin conexión de BHT corresponde a la fase 6.")
+    shown = indicators(ds)
+    channels, zones = service.filter_options(ds, "channel"), service.filter_options(ds, "zone")
     combos: dict[str, Any] = {}
-    for channel in ["Todos", *syn.CHANNEL]:
-        for zone in ["Todas", *syn.ZONE]:
-            filters = {k: v for k, v in (("channel", channel), ("zone", zone)) if v not in ("Todos", "Todas")}
-            d = service.cex_dashboard(q.model_copy(update={"filters": filters}))
-            c = d["cards"]
-            hidden = d["cases"] < q.rules.min_base or any(c[k]["suppressed"] for k, *_ in INDICATORS)
-            combos[f"{channel}|{zone}"] = None if hidden else {
-                "n": d["cases"], "low": d["cases"] < q.rules.warn_base, "k": [es(c[k][f]) + u for k, _, f, u in INDICATORS],
-                "a": [[a["name"], None if a["suppressed"] else round(a["top"], 1)] for a in d["attributes"]]}
+    for channel, zone, n, c, attributes in service.cex_combinations(q, [None, *channels], [None, *zones]):
+        hidden = n < q.rules.min_base or any(c[k]["suppressed"] for k, *_ in shown)
+        combos[f"{channel or 'Todos'}|{zone or 'Todas'}"] = None if hidden else {
+            "n": n, "low": n < q.rules.warn_base, "k": [es(c[k][f]) + u for k, _, f, u in shown],
+            "a": [[a["name"], None if a["suppressed"] else round(a["top"], 1)] for a in attributes]}
     payload = json.dumps(combos, ensure_ascii=False).replace("</", "<\\/")
     options = lambda xs: "".join(f"<option>{escape(x)}</option>" for x in xs)  # noqa: E731
-    cards = "".join(f'<div class="c"><b>{n}</b><span class="v"></span></div>' for _, n, *_ in INDICATORS)
+    cards = "".join(f'<div class="c"><b>{n}</b><span class="v"></span></div>' for _, n, *_ in shown)
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Dashboard sin conexión</title><style>
 body{{margin:0;font:15px/22px system-ui,sans-serif;color:#151a3d;background:#f4f6fa}}header{{background:{NAVY};color:#fff;padding:14px 24px;font-weight:600}}main{{max-width:1100px;margin:auto;padding:24px;display:grid;gap:16px}}
 .g{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}}.c{{background:#fff;border:1px solid #d6dbe8;border-radius:6px;padding:16px}}.c b{{display:block;color:#0b7a78;font-size:12px;text-transform:uppercase}}.v{{font-size:40px;line-height:52px;font-weight:600}}
 .r{{display:grid;grid-template-columns:minmax(110px,260px) 1fr 60px;gap:12px;align-items:center;margin:8px 0}}.r i{{display:block;height:16px;background:{BLUE};border-radius:0 4px 4px 0}}select{{font:inherit;padding:6px;margin-right:16px}}[hidden]{{display:none!important}}</style></head><body>
-<header>ProcesamientoDeDatos · Ola {q.wave[:4]}-{q.wave[4:]} · Datos sintéticos</header><main><div class="c"><label>Canal <select id="c">{options(["Todos", *syn.CHANNEL])}</select></label><label>Zona <select id="z">{options(["Todas", *syn.ZONE])}</select></label></div>
-<p id="n"></p><div id="ok"><div class="g">{cards}</div><div class="c" style="margin-top:16px" id="a"></div></div><p class="c" id="no" hidden>Muy pocos casos para mostrar este resultado. Quite un filtro.</p><p>Generado el {date.today():%d-%m-%Y}. Datos ponderados, bases sin ponderar.</p></main>
+<header>ProcesamientoDeDatos · Ola {q.wave[:4]}-{q.wave[4:]}{" · Datos sintéticos" if ds.synthetic else ""}</header><main><div class="c"><label>Canal <select id="c">{options(["Todos", *channels])}</select></label><label>Zona <select id="z">{options(["Todas", *zones])}</select></label></div>
+<p id="n"></p><div id="ok"><div class="g">{cards}</div><div class="c" style="margin-top:16px" id="a"></div></div><p class="c" id="no" hidden>Muy pocos casos para mostrar este resultado. Quite un filtro.</p><p>Generado el {date.today():%d-%m-%Y}. Bases sin ponderar.</p></main>
 <script type="application/json" id="data">{payload}</script><script>
 const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i);
 function draw(){{const d=D[$('c').value+'|'+$('z').value];$('ok').hidden=!d;$('no').hidden=!!d;$('n').textContent=d?'Base: '+d.n.toLocaleString('es-CL')+' casos'+(d.low?' (!) interprete con cautela':''):'';if(!d)return;
@@ -263,12 +289,18 @@ EXPORTERS: dict[str, tuple[Callable[[service.TablesRequest], bytes], str, str]] 
 
 def consistency(files: dict[str, bytes], q: service.Query) -> list[dict[str, Any]]:
     """Lee cada archivo ya generado y compara los valores visibles con un decimal."""
-    if service.dataset(q.study).spec.module != "CEX":
+    ds = service.dataset(q.study)
+    if ds.module != "CEX":
         return []
+    shown = indicators(ds)
     found: dict[str, dict[str, str]] = {k: {} for k in ("excel", "html", "pptx")}
     if "excel_tables" in files:
         book = load_workbook(io.BytesIO(files["excel_tables"]), read_only=True, data_only=True)
-        wanted = {("P2", "NPS"): "nps", ("P1", "Top 2 Box (6-7)"): "csat", ("P1", "Satisfacción neta"): "net", ("P3", "Top 2 Box (6-7)"): "ces"}
+        wanted: dict[tuple[str, str], str] = {}
+        for column, rows in (("nps", [("NPS", "nps")]), ("sat", [("top", "csat"), ("Satisfacción neta", "net")]), ("ces", [("top", "ces")])):
+            if column in ds.cuts and (v := ds.variable(column)):
+                for label, key in rows:
+                    wanted[sheet_name(1, v.name)[3:], box_label("Top", ds.cuts[column].top) if label == "top" else label] = key
         for sheet in book.worksheets[1:]:
             for row in sheet.iter_rows(min_row=7, max_col=2, values_only=True):
                 key = wanted.get((sheet.title.split(" ", 1)[1], row[0]))
@@ -278,14 +310,14 @@ def consistency(files: dict[str, bytes], q: service.Query) -> list[dict[str, Any
         text = files["html"].decode()
         combo = json.loads(text.split('id="data">', 1)[1].split("</script>", 1)[0]).get("Todos|Todas")
         if combo:
-            found["html"] = {k: v.rstrip("%") for (k, *_), v in zip(INDICATORS, combo["k"])}
+            found["html"] = {k: v.rstrip("%") for (k, *_), v in zip(shown, combo["k"])}
     if "pptx" in files:
         deck = Presentation(io.BytesIO(files["pptx"]))
         if len(deck.slides) > 1:
             texts = [s.text_frame.text for s in deck.slides[1].shapes if s.has_text_frame and s.text_frame.text]
-            found["pptx"] = {k: texts[texts.index(n) + 1].rstrip("%") for k, n, *_ in INDICATORS if n in texts}
+            found["pptx"] = {k: texts[texts.index(n) + 1].rstrip("%") for k, n, *_ in shown if n in texts}
     out = []
-    for key, name, _, unit in INDICATORS:
+    for key, name, _, unit in shown:
         values = {o: found[o].get(key) for o in found}
         present = {v for v in values.values() if v is not None}
         out.append(dict(name=name, unit=unit, **values, match=len(present) == 1, complete=None not in values.values()))
