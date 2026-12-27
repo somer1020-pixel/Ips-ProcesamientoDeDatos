@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -47,6 +47,9 @@ class Category:
     """Número de la categoría en este .mdd."""
     factor: str | None
     native: str | None
+    other: int | None = None
+    """El .mdd numera también la opción dentro de su lista («lsNotas._10»), pero los casos suelen usar la de la pregunta («_10»)."""
+    full: str = ""
 
 
 @dataclass(eq=False)
@@ -161,25 +164,30 @@ class Questionnaire:
             if source is not None and (found := [c for x in source if _tag(x) == "categories" for c in self._expand(x, "", 0)]):
                 unique: dict[str, Category] = {}
                 for c in found:
+                    if (same := unique.get(c.name.lower())) and same.value != c.value:  # dos listas con la misma opción
+                        c = replace(c, name=c.full)
                     unique.setdefault(c.name.lower(), c)
                 return list(unique.values())
         return []
 
-    def _expand(self, e: ET.Element, prefix: str, depth: int) -> Iterator[Category]:
-        """Aplana las sublistas y sigue las listas compartidas."""
+    def _expand(self, e: ET.Element, prefix: str, depth: int, own: bool = False) -> Iterator[Category]:
+        """Aplana las sublistas y sigue las listas compartidas. `own`: la sublista no comparte nombres con la pregunta."""
         if depth > 20:
             return
         members = [x for x in e if _tag(x) in ("category", "categories")]
         if not members and (shared := self._reference(e)) is not None:
-            yield from self._expand(shared, prefix, depth + 1)
+            yield from self._expand(shared, prefix, depth + 1, own)
         for x in members:
             name = x.get("name") or ""
             if _tag(x) == "categories":
-                yield from self._expand(x, f"{prefix}{name}." if name and not name.startswith("@") else prefix, depth + 1)
+                yield from self._expand(x, f"{prefix}{name}." if name and not name.startswith("@") else prefix, depth + 1, own=x.get("global-name-space") == "0")
                 continue
-            properties = {p.get("name"): p.get("value") for p in x.iter() if _tag(p) == "property"}
-            value = self.numbers.get((prefix + name).lower(), self.numbers.get(name.lower()))
-            yield Category(name, self.label(x) or name, value, x.get("factor-value") or x.get("factor"), properties.get("NativeValue") or properties.get("Value"))
+            properties = {(p.get("name") or "").lower(): p.get("value") for p in x.iter() if _tag(p) == "property"}
+            plain, inside = self.numbers.get(name.lower()), self.numbers.get((prefix + name).lower())
+            first, second = (inside, plain) if own else (plain, inside)
+            value = second if first is None else first
+            native = properties.get("nativevalue") or properties.get("value")
+            yield Category(name, self.label(x) or name, value, x.get("factor-value") or x.get("factor"), native, second if second != value else None, prefix + name)
 
     def loop(self, parent: Loop | None, name: str) -> Loop | None:
         inside = [x for x in self.loops if x.parent is parent] if parent else []
@@ -187,6 +195,10 @@ class Questionnaire:
         exact = [x for x in inside if x.name.lower() == wanted]
         near = exact or [x for x in inside if x.name.lower().endswith("." + wanted) or wanted.endswith("." + x.name.lower())]
         return near[0] if len(near) == 1 else None
+
+
+def _by_value(categories: list[Category]) -> dict[int | None, Category]:
+    return {c.other: c for c in categories if c.other is not None} | {c.value: c for c in categories if c.value is not None}
 
 
 def state_of(c: Category) -> str | None:
@@ -326,7 +338,7 @@ class _Reader:
         self.taken: set[str] = set()
         self.unknown: list[str] = []
         self.unread: list[str] = []
-        self.statuses: dict[str, int] = {}
+        self.statuses: dict[str, int] | None = None
         self.cases = 0
 
     def query(self, table: str, columns: list[str]) -> list[tuple]:
@@ -370,7 +382,7 @@ class _Reader:
     def _open(self, level: Level, parent: Level) -> None:
         """Ubica cada fila: a qué caso pertenece y qué iteración es."""
         categories = self.q.categories(level.loop.node) if level.loop else []
-        by_value = {c.value: c for c in categories}
+        by_value = _by_value(categories)
         found: dict[str, str] = {}
         for key, above, item in self.query(level.table, [":P0", ":P1", "LevelId:L"]):
             if above not in parent.keys or key in level.keys:
@@ -443,17 +455,25 @@ class _Reader:
             return
         categories = self.q.categories(node)
         chosen = [_chosen(v, full) for v in raw]
-        by_value = {c.value: c for c in categories if c.value is not None}
+        by_value = _by_value(categories)
         for number in sorted({x for v in chosen if v for x in v} - by_value.keys()):
             if number not in self.q.names:
                 raise ValueError(f"{MISMATCH}: {full} tiene la categoría {number}, que no existe en el MDD.")
             c = Category(self.q.names[number], self.q.names[number], number, None, None)
-            categories.append(c)
+            if same := next((x for x in categories if c.name.lower() in (x.name.lower(), x.full.lower())), None):
+                c = same
+            else:
+                categories.append(c)
             by_value[number] = c
+        chosen = [v and [by_value[x].value for x in v] for v in chosen]
+        by_value = {c.value: c for c in categories}
         if level.table == "L1" and name.lower() == "datacollection.status":
-            for v in chosen:
-                for x in v or []:
-                    self.statuses[by_value[x].label] = self.statuses.get(by_value[x].label, 0) + (by_value[x].name.lower() != "completed")
+            self.statuses = {}
+            for v in chosen:  # una entrevista completa lleva además otras marcas, como «Signal» o «Revisada»
+                states = {by_value[x].name.lower(): by_value[x].label for x in v or []}
+                if "test" in states or "completed" not in states:
+                    reason = states.get("test") or ", ".join(states.values()) or "Sin estado"
+                    self.statuses[reason] = self.statuses.get(reason, 0) + 1
         if suffix == "C1" or self.q.single(node):
             if any(v and len(v) > 1 for v in chosen):
                 raise ValueError(f"{full}: es de respuesta única en el MDD y el DDF guarda varias.")
@@ -515,8 +535,8 @@ class _Reader:
                 "warning" if self.unknown else "ok"]]
         if self.unread:
             out.append(["Variables no leídas", f"{listing(self.unread)}: tipo no admitido", "warning"])
-        if self.statuses:
-            pending = [f"{label}: {n}" for label, n in self.statuses.items() if n]
+        if self.statuses is not None:
+            pending = [f"{label}: {n}" for label, n in self.statuses.items()]
             out.append(["Entrevistas incompletas o de prueba", f"{', '.join(pending)}. Entran al cálculo: si no corresponde, exporte el DDF sin ellas" if pending else "Ninguna", "warning" if pending else "ok"])
         return out
 

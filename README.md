@@ -95,7 +95,8 @@ engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && engine/.venv/bi
 ## Qué falta
 
 - **Resultados de referencia:** los cálculos se probaron contra casos hechos a mano, no contra tablas de la empresa. Compare un estudio conocido antes de entregar resultados.
-- **Archivos MDD/DDF de la empresa:** el lector se probó con archivos inventados que siguen el formato documentado, no con archivos generados por Dimensions. Compare las frecuencias del primer estudio con las de Dimensions antes de publicarlo.
+- **Archivos MDD/DDF:** el lector se comprobó con un estudio real sin grillas ni loops. Falta uno que los tenga. Compare las frecuencias del primer estudio con las de Dimensions antes de publicarlo.
+- **DDF con varias olas acumuladas:** se carga entero como una sola ola, con el aviso «Fechas fuera de la ola». Por ahora hay que exportar un DDF por ola.
 - **Archivos .dzf:** se leen si son un ZIP con el `.ddf` dentro, que es lo que sugiere la documentación. Falta comprobarlo con uno generado por Dimensions.
 - **Casos reales de BHT:** todavía solo en la demostración.
 - **Trabajos en segundo plano:** la cola vive en memoria. Si la aplicación se reinicia, hay que pedir de nuevo el trabajo en curso. Los entregables ya generados se conservan.

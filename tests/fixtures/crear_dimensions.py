@@ -44,11 +44,11 @@ def write(folder: Path, name: str, month: int, zones: list[str], repeat: bool) -
         return f'<categories global-name-space="-1">{"".join(_category(*o) for o in options)}</categories>'
 
     one = ' min="1" max="1"'
-    definition.append(f'<categories id="escala" name="Escala7">{"".join(_category(*o) for o in SCALE)}</categories>')
-    shared = '<categories><categories name="" categoriesref="#escala"/></categories>'
+    definition.append(f'<categories id="escala" name="Escala7" global-name-space="0">{"".join(_category(*o) for o in SCALE)}</categories>')
+    shared = '<categories global-name-space="-1"><deleted/><categories id="uso" name="Escala7" categoriesref="escala" global-name-space="-1" inline="-1" ref_name="Escala7"><deleted/></categories></categories>'
     variable("_1", "Serial", 1, "Número de serie")
     variable("_2", "StartTime", 5, "Inicio de la entrevista")
-    variable("_3", "Status", 3, "Estado de la entrevista", listed([("Completed", "Completed"), ("Test", "Test")]))
+    variable("_3", "Status", 3, "Estado de la entrevista", listed([("Completed", "Completed"), ("Signal", "Signal"), ("Active", "Active"), ("Test", "Test")]))
     variable("_10", "FOLIO", 1, LABELS["FOLIO"], where=design)
     variable("_11", "NOMBRE_CLIENTE", 2, LABELS["NOMBRE_CLIENTE"], where=design)
     variable("_12", "FONO", 6, LABELS["FONO"], where=design)
@@ -71,7 +71,7 @@ def write(folder: Path, name: str, month: int, zones: list[str], repeat: bool) -
 
     start = [(dt.datetime(d.year, d.month, d.day, 10, 30) - dt.datetime(1899, 12, 30)).total_seconds() / 86400 for d in data["FECHA"]]
     top = {
-        "Respondent.Serial:L": list(range(1, n + 1)), "DataCollection.StartTime:T": start, "DataCollection.Status:S": [f";{number('Completed')};"] * n,
+        "Respondent.Serial:L": list(range(1, n + 1)), "DataCollection.StartTime:T": start, "DataCollection.Status:S": [f";{number('Completed')};{number('Signal')};"] * n,
         "FOLIO:L": [int(x) for x in data["FOLIO"]], "NOMBRE_CLIENTE:X": data["NOMBRE_CLIENTE"], "FONO:D": data["FONO"],
         "P1:C1": [score(x) for x in data["P1"]], "P2:C1": [None if x is None else number(f"_{x + 1:.0f}") for x in data["P2"]],
         "P6:S": [";" + "".join(f"{number(s)};" for j, (s, _) in enumerate(SERVICES) if (i >> j) & 1 or not i & 7 and j == 0) for i in range(n)],
@@ -82,6 +82,9 @@ def write(folder: Path, name: str, month: int, zones: list[str], repeat: bool) -
     for c in [x for x, _ in nps]:
         number(c)
     number("Test")
+    number("Active")
+    for c, _ in SCALE:  # Dimensions numera también cada opción dentro de su lista
+        number(f"Escala7.{c}")
 
     folder.mkdir(parents=True, exist_ok=True)
     system = ('<system><class name="Respondent"><fields><variable name="Serial" ref="_1"/></fields></class><class name="DataCollection"><fields>'

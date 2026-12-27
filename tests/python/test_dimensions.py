@@ -1,5 +1,6 @@
 """Archivos MDD + DDF inventados. El mismo estudio en SPSS y en Dimensions debe dar resultados idénticos."""
 
+import re
 import shutil
 import sqlite3
 import sys
@@ -76,6 +77,8 @@ def test_lee_tipos_grillas_bloques_y_multiples(api, tmp_path):
     assert [x["name"] for x in grid] == ["P4[{espera}].nota", "P4[{amabilidad}].nota", "P4[{solucion}].nota"]
     assert [x["alias"] for x in grid] == ["El tiempo de espera", "La amabilidad del personal", "La solución entregada"]
     assert {x["battery"] for x in grid} == {"P4.nota"}
+    # La lista compartida tiene otro número interno por opción: las etiquetas y las notas no se pierden ni se repiten.
+    assert v["P1"]["options"] == [["1", "Muy insatisfecho"], *([str(i), str(i)] for i in range(2, 7)), ["7", "Muy satisfecho"]]
     assert v["NOMBRE_CLIENTE"]["personal"] and v["FONO"]["personal"]
     assert v["Clasificacion.D1"]["options"] == [["Hombre", "Hombre"], ["Mujer", "Mujer"]]  # sin números no se inventa un código
     assert v["REGALO"]["options"] == [["0", "No"], ["1", "Sí"]]
@@ -155,7 +158,7 @@ def test_avisa_entrevistas_de_prueba_y_variables_sin_definicion(api, tmp_path):
     read = load(api, tmp_path, "uno").json()
     saved = api.post(f"/real/{STUDY}/versions", json=dict(waves=[dict(wave="202610", file=A)], variables=approved(read), changes=[])).json()
     checks = {c["name"]: c for c in api.get(f"/studies/{saved['key']}/validation/202610").json()["checks"]}
-    assert "Test: 4" in checks["Entrevistas incompletas o de prueba"]["result"] and checks["Entrevistas incompletas o de prueba"]["severity"] == "warning"
+    assert checks["Entrevistas incompletas o de prueba"]["result"].startswith("Test: 4.") and "Test: 4" in checks["Entrevistas incompletas o de prueba"]["result"] and checks["Entrevistas incompletas o de prueba"]["severity"] == "warning"
     assert "SUELTA" in checks["Correspondencia MDD y DDF"]["result"]
     assert "RARA" in checks["Variables no leídas"]["result"]
 
@@ -275,3 +278,27 @@ def test_el_rechazo_dice_como_estan_escritas_las_categorias(api, tmp_path):
     variables = [v | dict(concept="cex.ces", low=0, high=10) if v["name"] == "Clasificacion.D1" else v for v in approved(read)]
     r = api.post(f"/real/{STUDY}/versions", json=dict(waves=[dict(wave="202610", file=A)], variables=variables, changes=[]))
     assert r.status_code == 422 and "Hombre = «Hombre»" in r.text
+
+
+def test_los_casos_pueden_usar_el_numero_de_la_lista(api, tmp_path):
+    ids = dict(re.findall(r'categoryid name="([^"]+)" value="(\d+)"', (tmp_path / "uno.mdd").read_text("utf-8")))
+    change(tmp_path / "uno.ddf", *(f'UPDATE L1 SET "P1:C1" = {ids[f"escala7.{c}"]} WHERE "P1:C1" = {ids[c]}' for c in [f"_{i}" for i in range(1, 8)] + ["ns"]))
+    load(api, tmp_path, "uno")
+    df = pl.read_parquet(tmp_path / "datos/studies" / STUDY / "files" / A / "responses.parquet")
+    assert df["P1"].to_list() == crear_sav.cases(10, ["Norte", "Centro"], False)["P1"]
+
+
+def test_entrevista_sin_completar(api, tmp_path):
+    ids = dict(re.findall(r'categoryid name="([^"]+)" value="(\d+)"', (tmp_path / "uno.mdd").read_text("utf-8")))
+    change(tmp_path / "uno.ddf", f"UPDATE L1 SET \"DataCollection.Status:S\" = ';{ids['active']};' WHERE \":P0\" <= 3")
+    read = load(api, tmp_path, "uno").json()
+    assert any("Active: 3." in n[1] and n[2] == "warning" for n in real._structure(STUDY, A)["notes"]) and read["cases"] == 300
+
+
+@pytest.mark.parametrize("name, value, personal", [
+    ("CL_FONO1", "223456789", True), ("CL_PhoneNumber2", "10912345678", True), ("CL_NOMBRE2", "Persona", True), ("CONTACTO", "912345678", True), ("CL_COD", "56912345678", True),
+    ("CL_ID", "202512345678", False), ("FOLIO_X", "123456789", False), ("RANSEED", "-1234567890", False),
+])
+def test_telefonos_guardados_como_texto(name, value, personal):
+    from engine.readers.spss.reader import is_personal
+    assert is_personal(name, name, pl.Series([value] * 20), False) is personal

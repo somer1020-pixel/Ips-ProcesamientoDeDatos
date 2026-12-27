@@ -80,6 +80,8 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
             score = 95 if by_name else 80 if pattern.search(normalize(v["label"])) else 0
             if not score or (kind != "any" and not _fits(kind, v)):
                 continue
+            if concept == "cex.ces" and any("satisfech" in normalize(text) for _, text in v["options"]):
+                continue  # «Facilidad de uso», de muy insatisfecho a muy satisfecho: es satisfacción, no esfuerzo
             if concept == "cex.nps":
                 score += 10 if v["high"] == 10 else -15
             if best is None or score > best[0]:

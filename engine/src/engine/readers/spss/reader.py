@@ -13,7 +13,8 @@ from ...core.mapping import normalize
 
 NO_ANSWER_TEXT = re.compile(r"^(ns|nr|ns ?nr|nsnr|n s n r|ns nc|nc|no sabe.*|no responde.*|no contesta.*|sin respuesta|no respuesta|prefiere no.*|prefiero no.*|no recuerda.*)$")
 NOT_APPLICABLE_TEXT = re.compile(r"^(na|n a|no aplica.*|no corresponde.*|no procede.*|no evalua.*|no utilizo.*|no uso.*)$")
-PERSONAL = re.compile(r"\b(nombres?|apellidos?|rut|dni|cedula|pasaporte|telefonos?|celular|movil|fono|e ?mails?|correos?|direccion|domicilio|patente)\b")
+PERSONAL = re.compile(r"\b((nombres?|apellidos?|rut|dni|cedula|pasaporte|telefonos?|celular|movil|fonos?|e ?mails?|correos?|direccion|domicilio|patente) ?\d*|\w*phone ?numbers?\d*)\b")
+PHONE = re.compile(r"(56)?9\d{8}")
 CONTACT = re.compile(r"[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}|\+?\d[\d\s.-]{7,}\d|\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b")
 ONLY_CONTACT = re.compile(r"[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}|\+\d[\d\s().-]{7,}\d|\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]")
 MAX_OPTIONS = 30
@@ -63,7 +64,8 @@ def is_personal(name: str, label: str, column: pl.Series, labeled: bool) -> bool
     if named:
         return True
     sample = [v for v in column.drop_nulls().head(500).to_list() if v.strip()]
-    return len(sample) >= 5 and sum(bool(ONLY_CONTACT.fullmatch(v.strip())) for v in sample) > .2 * len(sample)
+    return len(sample) >= 5 and (sum(bool(ONLY_CONTACT.fullmatch(v.strip())) for v in sample) > .2 * len(sample)
+                                 or sum(bool(PHONE.fullmatch(v.strip())) for v in sample) > .8 * len(sample))
 
 
 def describe(name: str, label: str, column: pl.Series, labels: dict[Any, str], ranges: Sequence[tuple] = (), states: dict[Any, str] | None = None,
