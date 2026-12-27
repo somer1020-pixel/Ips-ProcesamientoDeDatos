@@ -65,3 +65,35 @@ jobs:
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:5080/salud && break; sleep 1; done
           engine/.venv/bin/python tests/fixtures/crear_sav.py "$RUNNER_TEMP/olas"
           node tests/e2e/recorrido-real.cjs "$RUNNER_TEMP/olas" || { cat real.log; exit 1; }
+  windows:
+    # El equipo de quien usa la aplicación: Windows, LocalDB y motor iniciado con uv.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: pip install uv
+      - run: uv sync --project engine --locked
+      - run: sqllocaldb start MSSQLLocalDB
+      - name: Inicio con el perfil de casos reales
+        run: |
+          $app = Start-Process powershell -ArgumentList '-ExecutionPolicy', 'Bypass', '-File', 'scripts/iniciar.ps1' -PassThru -NoNewWindow -RedirectStandardOutput app.log -RedirectStandardError app.err
+          $ok = $false
+          foreach ($i in 1..90) {
+            try { if ((Invoke-WebRequest http://localhost:5080/salud -TimeoutSec 5).Content -eq 'ok') { $ok = $true; break } } catch { }
+            Start-Sleep 1
+          }
+          if (-not $ok) { Get-Content app.log, app.err; throw 'La aplicación o el motor no respondieron.' }
+      - name: Recorrido con casos reales
+        run: |
+          npm install --no-save --prefix "$env:RUNNER_TEMP/navegador" playwright@1
+          $env:NODE_PATH = "$env:RUNNER_TEMP/navegador/node_modules"
+          node "$env:NODE_PATH/playwright/cli.js" install chromium
+          engine/.venv/Scripts/python.exe tests/fixtures/crear_sav.py "$env:RUNNER_TEMP/olas"
+          node tests/e2e/recorrido-real.cjs "$env:RUNNER_TEMP/olas"
+          if ($LASTEXITCODE -ne 0) { Get-Content app.log, app.err; exit 1 }
