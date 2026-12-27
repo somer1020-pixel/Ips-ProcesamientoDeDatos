@@ -4,7 +4,7 @@ Documento de traspaso del diseño a Claude Code Web. Describe qué hace cada pan
 
 | | |
 |---|---|
-| Versión del handoff | 2.1.0 |
+| Versión del handoff | 2.2.0 |
 | Fecha | 27-12-2026 |
 | Diseño | Lienzo «Plataforma CEX y BHT»: https://claude.ai/artifact/Nmq2kbXvnTwf1uebTQdPWk |
 | Estado | Fase 0. Diseño propuesto, pendiente de aprobación |
@@ -402,7 +402,7 @@ Se mantienen las fases 0 a 8. La especificación tiene cinco cruces que conviene
 - [ ] Reglas «Por confirmar» de la sección 7
 - [ ] Decisión sobre supresión de una segunda categoría
 - [ ] Plazos de retención y frecuencia de respaldos
-- [ ] Términos de uso del módulo SPSS I/O que utiliza pyspssio
+- [x] Términos de uso del módulo SPSS I/O: no aplican. La salida usa pyreadstat, de licencia Apache 2.0, y no pyspssio
 - [ ] Logo en SVG y confirmación de colores y tipografía para este producto
 
 ## 17. Primer mensaje sugerido para Claude Code Web
@@ -428,6 +428,15 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 | 1.1.0 | 26-12-2026 | Todas las pantallas; láminas | Primera implementación con datos sintéticos. La aplicación se llama ProcesamientoDeDatos. Desviaciones: ver la lista siguiente | `src/`, `engine/`, `tests/` |
 | 2.0.0 | 26-12-2026 | Ingreso, Estudios, Carga, Mapeo, Cambios, Ponderación, Tablas, Drivers, Dashboard CEX, Entregables, Administración y portal | Casos reales de CEX desde SPSS, con SQL Server y cuentas individuales. Pantallas nuevas: primera cuenta, contraseña nueva, segundo factor, nueva ola y contraseña temporal. La demostración no cambia | `Platform.Infrastructure/Data`, `Accounts.cs`, `StudyWorkflow.cs`, `EngineHost.cs`, `engine/readers/spss` |
 | 2.1.0 | 27-12-2026 | Estudios, nueva ola, Carga | Casos reales de CEX desde MDD + DDF. Desviaciones: ver la lista siguiente | `engine/readers/dimensions`, `StudyWorkflow.cs`, `ProcessingController.cs` |
+| 2.2.0 | 27-12-2026 | Entregables | Base procesada en SPSS. Desviaciones: ver la lista siguiente | `engine/exporters/spss.py`, `Deliverables.cshtml`, `DeliverablesController.cs` |
+
+#### Desviaciones de la versión 2.2.0
+
+- El .sav se escribe con pyreadstat, no con pyspssio: no incluye código de IBM ni necesita SPSS instalado. Falta abrir uno en SPSS Statistics; se comprobó leyéndolo de vuelta.
+- Es para el equipo: incluye comentarios, con teléfonos, correos y RUT ocultos, y no se publica al cliente. Cada descarga queda en la auditoría.
+- Los sets múltiples van como una variable «No / Sí» por opción, sin la definición de set de SPSS, que pyreadstat no escribe.
+- El peso va en la variable PESO, pero el archivo no lo trae activado.
+- Los nombres que SPSS no admite se ajustan y la etiqueta conserva el original. Si una variable tiene más códigos sin respuesta de los que SPSS permite, se unen en un rango.
 
 #### Desviaciones de la versión 2.1.0
 

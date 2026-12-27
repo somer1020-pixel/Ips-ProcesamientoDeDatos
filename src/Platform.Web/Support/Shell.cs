@@ -40,7 +40,7 @@ public sealed class Shell(IHttpContextAccessor accessor, PlatformStore store, Jo
     public int PendingChanges => CanProcess ? Studies.Sum(s => store.State(s).PendingChanges) : 0;
     public int PendingReviews => CanDeliver ? Studies.Sum(ReviewsOf) : 0;
 
-    public int ReviewsOf(Study s) => s.LastWave is null ? 0 : Deliverables.For(s).Count(k => store.Deliverable(s, s.LastWave, k.Kind).Status is ReviewStatus.Draft or ReviewStatus.InReview);
+    public int ReviewsOf(Study s) => s.LastWave is null ? 0 : Deliverables.ForClient(s).Count(k => store.Deliverable(s, s.LastWave, k.Kind).Status is ReviewStatus.Draft or ReviewStatus.InReview);
 
     internal void Enter(string id, string? wave)
     {
@@ -81,7 +81,11 @@ public sealed class StudyAccessFilter(Shell shell, PlatformStore store) : IAsync
     }
 }
 
-public sealed record DeliverableKind(string Kind, string Name, string Description, string FileName);
+public sealed record DeliverableKind(string Kind, string Name, string Description, string FileName)
+{
+    /// <summary>Solo para el equipo: no se revisa ni se publica.</summary>
+    public bool Internal { get; init; }
+}
 
 public static class Deliverables
 {
@@ -89,11 +93,14 @@ public static class Deliverables
     [
         new("excel_tables", "Tablas en Excel", "Una hoja por tabla, con índice", "tablas.xlsx"),
         new("excel_client", "Base cliente en Excel", "Una fila por encuesta, sin datos personales", "base_cliente.xlsx"),
+        new("spss", "Base procesada en SPSS", "Una fila por encuesta, con códigos, etiquetas, comentarios y peso. Solo para el equipo", "base_procesada.sav") { Internal = true },
         new("html", "Dashboard HTML", "Un archivo que funciona sin internet, solo resultados agregados", "dashboard.html"),
         new("pptx", "Presentación PowerPoint", "Láminas con textos automáticos por revisar", "presentacion.pptx"),
     ];
 
     public static IReadOnlyList<DeliverableKind> For(Study s) => s.Module == StudyModule.CEX ? All : [.. All.Where(k => k.Kind != "html")];
+    /// <summary>Los que se revisan y se pueden publicar. La base SPSS tiene respuestas individuales y comentarios: no sale del equipo.</summary>
+    public static IReadOnlyList<DeliverableKind> ForClient(Study s) => [.. For(s).Where(k => !k.Internal)];
     public static DeliverableKind? Find(string kind) => All.FirstOrDefault(k => k.Kind == kind);
 }
 

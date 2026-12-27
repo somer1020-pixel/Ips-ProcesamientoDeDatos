@@ -20,7 +20,10 @@ from pptx.util import Pt
 from .. import service
 from ..core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ..core.study import Dataset
+from ..readers.spss import study as real
+from ..readers.spss.reader import hide_contacts
 from ..techniques.tables import box_label
+from . import spss
 
 NAVY, TEAL, BLUE, CONTEXT, MUTED = "#121b5a", "#14a19e", "#3346b8", "#a3a9c2", "#585f7d"
 MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
@@ -114,6 +117,31 @@ def excel_client(q: service.Query) -> bytes:
     words.set_column(0, 1, 40)
     book.close()
     return buffer.getvalue()
+
+
+def spss_base(q: service.Query) -> bytes:
+    """Una fila por encuesta, para el equipo: incluye comentarios. Nunca se publica al cliente."""
+    ds = service.dataset(q.study)
+    df = service.responses(q).filter(pl.col("wave") == q.wave)
+    columns = _spss_synthetic(ds, df) if ds.synthetic else real.processed(q.study, q.wave)
+    if not columns or any(len(c.values) != df.height for c in columns):
+        raise ValueError("La base de la ola no coincide con los casos calculados. Vuelva a generar el entregable.")
+    return spss.write([*columns, *spss.derived(ds, df, q.wave)], f"Base procesada, ola {q.wave[:4]}-{q.wave[4:]}")
+
+
+def _spss_synthetic(ds: Dataset, df: pl.DataFrame) -> list[spss.Column]:
+    states = {float(NO_ANSWER): "No sabe o no responde", float(NOT_APPLICABLE): "No aplica", float(NOT_ASKED): "No se preguntó"}
+    out = [spss.Column("ID", "Identificador", df["id"].cast(pl.String))]
+    for v in ds.variables:
+        x = df[v.column]
+        if v.kind == "text":
+            out.append(spss.Column(v.name, v.label, pl.Series([None if t is None else hide_contacts(t) for t in x.to_list()], dtype=pl.String)))
+        elif v.kind == "cat" and x.dtype == pl.String:
+            codes = {t: i + 1.0 for i, t in enumerate(dict.fromkeys([*ds.options.get(v.column, []), *x.unique().drop_nulls().sort().to_list()]))}
+            out.append(spss.Column(v.name, v.label, x.replace_strict(codes, default=None, return_dtype=pl.Float64), {i: t for t, i in codes.items()}))
+        else:
+            out.append(spss.Column(v.name, v.label, x.cast(pl.Float64), states, list(states)))
+    return out
 
 
 def _rgb(color: str) -> RGBColor:
@@ -282,6 +310,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 EXPORTERS: dict[str, tuple[Callable[[service.TablesRequest], bytes], str, str]] = {
     "excel_tables": (excel_tables, XLSX, "tablas.xlsx"),
     "excel_client": (excel_client, XLSX, "base_cliente.xlsx"),
+    "spss": (spss_base, "application/x-spss-sav", "base_procesada.sav"),
     "html": (html_offline, "text/html; charset=utf-8", "dashboard.html"),
     "pptx": (powerpoint, "application/vnd.openxmlformats-officedocument.presentationml.presentation", "presentacion.pptx"),
 }
@@ -293,7 +322,7 @@ def consistency(files: dict[str, bytes], q: service.Query) -> list[dict[str, Any
     if ds.module != "CEX":
         return []
     shown = indicators(ds)
-    found: dict[str, dict[str, str]] = {k: {} for k in ("excel", "html", "pptx")}
+    found: dict[str, dict[str, str]] = {k: {} for k in ("excel", "spss", "html", "pptx")}
     if "excel_tables" in files:
         book = load_workbook(io.BytesIO(files["excel_tables"]), read_only=True, data_only=True)
         wanted: dict[tuple[str, str], str] = {}
@@ -306,6 +335,9 @@ def consistency(files: dict[str, bytes], q: service.Query) -> list[dict[str, Any
                 key = wanted.get((sheet.title.split(" ", 1)[1], row[0]))
                 if key and isinstance(row[1], int | float):
                     found["excel"][key] = es(row[1])
+    if "spss" in files and q.period == "wave":
+        filters = {v.name if v else "": value for column, value in q.filters.items() for v in [ds.variable(column)]}
+        found["spss"] = {k: es(v) for k, v in spss.indicators(files["spss"], filters, q.rules.min_base).items()}
     if "html" in files:
         text = files["html"].decode()
         combo = json.loads(text.split('id="data">', 1)[1].split("</script>", 1)[0]).get("Todos|Todas")

@@ -19,6 +19,13 @@
 @foreach (var k in kinds)
 {
     var (file, status) = Store.Deliverable(study, w, k.Kind);
+    if (k.Internal)
+    {
+    <tr><th scope="row"><span style="padding-left: 24px; display: block"><strong class="fuerte">@k.Name</strong><br><span class="cap">@k.Description</span></span></th><td class="n">@(file is null ? "–" : Format.Bytes(file.Size))</td><td>@Ui.Badge("neutral", "No se publica")</td><td><div class="fila">
+    @if (file is not null) { <a class="btn sec mini" href="@root/archivo/@k.Kind">Descargar</a> }
+    <form method="post" action="@root/generar" asp-antiforgery="true" hx-boost="true"><button class="btn quieto mini" name="tipo" value="@k.Kind" disabled="@(!ready)">@(file is null ? "Generar" : "Regenerar")</button></form></div></td></tr>
+        continue;
+    }
     <tr><th scope="row"><label class="chk"><input type="checkbox" form="publicar" name="sel" value="@k.Kind" checked="@Model.Chosen.Contains(k.Kind)" hx-get="@root" hx-include="[name=sel]" hx-trigger="change"><span><strong class="fuerte">@k.Name</strong><br><span class="cap">@k.Description</span></span></label></th>
     <td class="n">@(file is null ? "–" : Format.Bytes(file.Size))</td><td>@Ui.Review(status)</td><td><div class="fila">
     @if (file is not null)
@@ -28,7 +35,6 @@
     }
     <form method="post" action="@root/generar" asp-antiforgery="true" hx-boost="true"><button class="btn quieto mini" name="tipo" value="@k.Kind" disabled="@(!ready)">@(file is null ? "Generar" : "Regenerar")</button></form></div></td></tr>
 }
-<tr><th scope="row"><span style="padding-left: 24px; display: block"><strong class="fuerte">Base procesada en SPSS</strong><br><span class="cap">Se habilita al confirmar los términos de uso del módulo SPSS I/O</span></span></th><td class="n">–</td><td>@Ui.Badge("neutral", "No disponible")</td><td></td></tr>
 </tbody></table></div>
 <section class="card pila3"><div class="entre"><h2>Mismo valor en todas las salidas</h2>@if (Model.Consistency.Count > 0) {@Ui.Badge(match == Model.Consistency.Count ? "success" : "warning", $"{match} de {Model.Consistency.Count} indicadores")}</div>
 @if (Model.Consistency.Count == 0) { <p class="muted">@(study.Module == StudyModule.BHT ? "La comparación de BHT corresponde a la fase 6." : "Genere los entregables para comparar sus valores.")</p> }
@@ -38,11 +44,14 @@ else
 @foreach (var c in Model.Consistency)
 {
     string V(string? v) => v is null ? "–" : v + c.Unit;
-    <tr><th scope="row">@c.Name</th><td class="n">@V(c.Excel)</td><td class="n">–</td><td class="n">@V(c.Html)</td><td class="n">@V(c.Pptx)</td><td>@(c.Match ? Ui.Badge(c.Complete ? "success" : "neutral", c.Complete ? "Coincide" : "Coincide en parte") : Ui.Badge("danger", "Difiere o falta"))</td></tr>
+    <tr><th scope="row">@c.Name</th><td class="n">@V(c.Excel)</td><td class="n">@V(c.Spss)</td><td class="n">@V(c.Html)</td><td class="n">@V(c.Pptx)</td><td>@(c.Match ? Ui.Badge(c.Complete ? "success" : "neutral", c.Complete ? "Coincide" : "Coincide en parte") : Ui.Badge("danger", "Difiere o falta"))</td></tr>
 }
 </tbody></table></div>
 }
 <p class="cap">Los valores se leen de cada archivo ya generado. Si uno difiere, la publicación se bloquea.</p></section>
+<section class="card pila3"><h2>Base procesada en SPSS</h2>
+<p>Trae las encuestas de la ola que entran al cálculo, sin las eliminadas, y las variables que no se excluyeron en Mapeo. Los datos personales detectados quedan fuera.</p>
+<p class="muted">Al final agrega la ola, el peso (PESO) y los grupos de NPS y satisfacción. SPSS no activa el peso solo: use Datos, Ponderar casos, y elija PESO.</p></section>
 <section class="card pila3"><h2>Base cliente en Excel</h2>
 @if (s.Real) { var personal = s.Mapping.Where(m => m.Personal).Select(m => m.Name).ToList();
 <p>@(personal.Count == 0 ? "No se detectaron variables con datos personales. Revise el mapeo antes de publicar." : $"{string.Join(", ", personal)} {(personal.Count == 1 ? "queda" : "quedan")} siempre fuera.") Los comentarios abiertos tampoco se incluyen.</p> }

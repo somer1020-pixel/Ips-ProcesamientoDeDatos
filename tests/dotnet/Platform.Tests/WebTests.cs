@@ -151,6 +151,7 @@ public class WorkflowTests(App app) : IClassFixture<App>
         await a.Post($"{Wave}/entregables", $"{Wave}/entregables/publicar", fields);
         var portal = await client.Html("/portal");
         Assert.Contains("Ola 2026-11", portal);
+        Assert.DoesNotContain("SPSS", portal);
         Assert.DoesNotContain("Base cliente en Excel", portal[portal.IndexOf("Archivos de la ola", StringComparison.Ordinal)..portal.IndexOf("Otras olas", StringComparison.Ordinal)]);
         var id = Regex.Match(portal, "/portal/([0-9a-f]+)/dashboard").Groups[1].Value;
 

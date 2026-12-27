@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
@@ -21,6 +22,7 @@ from ...core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ...core.study import SCALE7, SCALE_NPS, Attribute, Cut, Dataset, Variable
 from ...core.waves import compare_questionnaires
 from ..dimensions import reader as dimensions
+from ...exporters import spss
 from . import reader, records, split
 from .suggest import COLUMNS, CONCEPTS, MAX_ATTRIBUTES, SCALES, suggest
 
@@ -91,15 +93,26 @@ def file_folder(study: str, file: str) -> Path:
 
 
 def import_file(study: str, file: str) -> dict[str, Any]:
-    folder = file_folder(study, file)
+    structure = _read(file_folder(study, file), file_folder(study, file))
+    return dict(reader=READER, cases=structure["cases"], concepts=CONCEPTS, variables=suggest(structure["variables"]))
+
+
+def _read(folder: Path, target: Path) -> dict[str, Any]:
     original = next((p for p in (folder / "original.sav", folder / "original.zsav") if p.exists()), None)
     if original is not None:
-        structure = reader.read(original, folder)
-    elif (folder / "original.mdd").exists() and (cases := next((p for p in (folder / "original.ddf", folder / "original.dzf") if p.exists()), None)):
-        structure = dimensions.read(folder / "original.mdd", cases, folder)
-    else:
-        raise ValueError("No se encontró el archivo original.")
-    return dict(reader=READER, cases=structure["cases"], concepts=CONCEPTS, variables=suggest(structure["variables"]))
+        return reader.read(original, target)
+    if (folder / "original.mdd").exists() and (cases := next((p for p in (folder / "original.ddf", folder / "original.dzf") if p.exists()), None)):
+        return dimensions.read(folder / "original.mdd", cases, target)
+    raise ValueError("No se encontró el archivo original.")
+
+
+def _labels(study: str, file: str) -> dict[str, dict[Any, str]]:
+    """Todas las etiquetas del origen, también las de códigos sin respuesta y las de listas largas."""
+    variables = _structure(study, file)["variables"]
+    if any("labels" not in v for v in variables if not v["personal"]):  # archivo leído antes de que se guardaran
+        with tempfile.TemporaryDirectory() as folder:
+            variables = _read(file_folder(study, file), Path(folder))["variables"]
+    return {v["name"]: {k: label for k, label in v.get("labels", [])} for v in variables}
 
 
 def delete_file(study: str, file: str) -> None:
@@ -251,6 +264,54 @@ def _merge_options(sources: list[Source], name: str) -> list[str]:
     return list(out)
 
 
+def _unique(ids: list[str | None], keep_first: bool) -> tuple[np.ndarray, list[str]]:
+    """Qué filas entran al cálculo y qué ID se repiten."""
+    seen: set[str] = set()
+    repeated: list[str] = []
+    keep = np.ones(len(ids), dtype=bool)
+    for i, value in enumerate(ids):
+        if value is not None and value in seen:
+            repeated.append(value)
+            keep[i] = not keep_first
+        seen.add(value or "")
+    return keep, repeated
+
+
+def processed(key: str, wave: str) -> list[spss.Column]:
+    """Las variables de la ola como quedaron tras el mapeo y los cambios entre olas, con los códigos del origen."""
+    _, _, definition = _dataset(key)
+    study = KEY.fullmatch(key)[1]  # type: ignore[index]
+    item = next((w for w in definition.waves if w.wave == wave), None)
+    if item is None:
+        raise LookupError("La ola pedida no existe.")
+    s = Source(study, item, definition)
+    ident = next((v.name for v in definition.variables if v.concept == "core.id"), None)
+    keep = pl.Series(_unique(s.id_values(ident), item.keep_first)[0])
+    labels, before = _labels(study, item.file), {c.names[0]: c.names[1] for c in definition.changes if c.kind == "renamed" and c.resolution == "Equivalent"}
+    mapped = {v.name: v for v in definition.variables}
+    out = []
+    for name, info in s.meta.items():
+        if name not in mapped or not s.has(name):  # excluida, personal o discontinuada
+            continue
+        source = name if name in labels else before.get(name, name)
+        found, values = labels.get(source, {}), s.df[name].filter(keep)
+        c = spss.Column(name, info["label"], values, found)
+        if info["kind"] == "date":
+            c.values, c.labels = values.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False), {}
+        elif info["kind"] == "text":
+            if not found:
+                c.values = pl.Series([None if v is None else reader.hide_contacts(v) for v in values.to_list()], dtype=pl.String)
+        else:
+            c.missing = [float(value) for value, _ in info["missing"]] + mapped[name].missing
+            c.ranges = [r for r in info["ranges"] if all(np.isfinite(r))]
+            codes = {float(new): float(old) for new, old in s.recodes.get(name, {}).items()}
+            after = {codes.get(k, k) for k in found}
+            if codes and len(after) == len(found):  # si dos categorías quedaran con el mismo código, se conserva el original
+                c.values, c.labels = values.replace(codes), {codes.get(k, k): v for k, v in found.items()}
+        out.append(c)
+    return out
+
+
 def build(study: str, version: str, definition: Definition) -> tuple[Dataset, dict[str, dict[str, Any]]]:
     """Dataset y, por ola, lo que encontró la validación."""
     if not definition.waves:
@@ -308,14 +369,7 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
     for s in sources:
         n = s.df.height
         ids = s.id_values(ident)
-        seen: set[str] = set()
-        repeated: list[str] = []
-        keep = np.ones(n, dtype=bool)
-        for i, value in enumerate(ids):
-            if value is not None and value in seen:
-                repeated.append(value)
-                keep[i] = not s.item.keep_first
-            seen.add(value or "")
+        keep, repeated = _unique(ids, s.item.keep_first)
         outside: dict[str, int] = {}
         states = {NO_ANSWER: 0}
         columns: dict[str, Any] = {"id": [v or f"fila {i + 1}" for i, v in enumerate(ids)], "wave": [s.wave] * n}

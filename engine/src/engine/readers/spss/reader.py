@@ -114,6 +114,7 @@ def describe(name: str, label: str, column: pl.Series, labels: dict[Any, str], r
         if scale:
             info["low"], info["high"] = scale
     info["labeled"] = bool(labels)
+    info["labels"] = [[k.strip() if isinstance(k, str) else float(k), v] for k, v in labels.items() if isinstance(k, str | int | float)]
     info["distinct"] = len(values)
     return info, column.alias(name)
 

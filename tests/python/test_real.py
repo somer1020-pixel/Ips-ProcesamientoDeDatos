@@ -10,7 +10,7 @@ import pyreadstat
 import pytest
 from engine import service
 from engine.api.app import app
-from engine.exporters import catalog
+from engine.exporters import catalog, spss
 from engine.readers.spss import study as real
 from engine.readers.spss.suggest import short_names
 from fastapi.testclient import TestClient
@@ -112,8 +112,61 @@ def test_personal_data_is_never_copied(api, one, tmp_path):
     assert "1234" not in json.dumps(groups) and all(g["suggested"] is None for g in groups)
     import base64
     rows = api.post("/consistency", json=dict(query=dict(study=one[1]["key"], waves=["202611"], wave="202611"),
-                    files={k: base64.b64encode(outputs[k].content).decode() for k in ("excel_tables", "html", "pptx")})).json()
+                    files={k: base64.b64encode(outputs[k].content).decode() for k in ("excel_tables", "spss", "html", "pptx")})).json()
     assert [r["name"] for r in rows] == ["NPS", "CSAT, Top 2 Box", "Satisfacción neta"] and all(r["match"] and r["complete"] for r in rows)
+
+
+def sav(api, tmp_path, key: str, wave: str = "202611", **q):
+    r = api.post("/exports/spss", json=dict(study=key, waves=[wave], wave=wave, questions=["P1"]) | q)
+    assert r.status_code == 200, r.text
+    path = tmp_path / "salida.sav"
+    path.write_bytes(r.content)
+    return pyreadstat.read_sav(str(path), user_missing=True, output_format="polars")
+
+
+def test_spss_output_round_trip(api, one, tmp_path):
+    df, meta = sav(api, tmp_path, one[1]["key"])
+    origin = cases()
+    assert df.columns == ["FOLIO", "FECHA", "P1", "P2", "P4_1", "P4_2", "D1", "D2", "REGALO", "POND", "COMENT", "OLA", "PESO", "NPS_GRUPO", "CSAT_GRUPO"]
+    for name in ("FOLIO", "FECHA", "P1", "P2", "P4_1", "D1", "D2", "REGALO"):
+        assert df[name].to_list() == origin[name], name
+    assert df["COMENT"].to_list()[:3] == ["Muy buena atención", "Llámenme al [dato personal]", ""]
+    assert meta.column_names_to_labels["P2"] == LABELS["P2"] and meta.variable_value_labels["P1"] == ENDS and meta.variable_value_labels["D2"] == VALUES["D2"]
+    assert meta.missing_ranges["P1"] == [dict(lo=99.0, hi=99.0)] and "P2" not in meta.missing_ranges
+    # A mano: 40 promotores, 30 neutros, 20 detractores y 10 sin respuesta.
+    assert [df["NPS_GRUPO"].to_list().count(x) for x in (3.0, 2.0, 1.0, None)] == [40, 30, 20, 10]
+    assert [df["CSAT_GRUPO"].to_list().count(x) for x in (3.0, 2.0, 1.0, None)] == [60, 15, 20, 5]
+    assert set(df["OLA"]) == {202611.0} and set(df["PESO"]) == {1.0}
+    weighted, _ = sav(api, tmp_path, one[1]["key"], weights={"202611": dict(method="rim", targets={"Sexo": {"Hombre": 40, "Mujer": 60}})})
+    assert weighted.filter(pl.col("D1") == 1)["PESO"].to_list() == pytest.approx([.8] * 50)
+
+
+def test_spss_output_follows_mapping_and_deletions(api, tmp_path):
+    s = upload(api, tmp_path, F1, cases() | {"FOLIO": [1.0, 1.0, *[float(i) for i in range(3, 101)]]})
+    variables = [v for v in approve(s) if v["name"] not in ("REGALO", "COMENT")]
+    r = save(api, variables, [dict(wave="202611", file=F1, keep_first=True, drop=[4, 5])]).json()
+    df, _ = sav(api, tmp_path, r["key"])
+    assert df["FOLIO"].to_list() == [1.0, 3.0, 4.0, *[float(i) for i in range(7, 101)]] and not {"REGALO", "COMENT"} & set(df.columns)
+    # Un archivo leído antes de guardar todas las etiquetas las toma del original.
+    path = tmp_path / "studies" / STUDY / "files" / F1 / "meta.json"
+    old = json.loads(path.read_text("utf-8"))
+    for v in old["variables"]:
+        v.pop("labels", None)
+    path.write_text(json.dumps(old), "utf-8")
+    real._structure.cache_clear()
+    assert sav(api, tmp_path, r["key"])[1].variable_value_labels["P1"] == ENDS
+
+
+def test_spss_names_and_missing_codes():
+    assert spss.names(["P1", "p1", "P4[{espera}].nota", "1a", "to", "Año", "x" * 80, "x" * 80 + "z", "{}"]) == [
+        "P1", "p1_2", "P4_espera_.nota", "V_1a", "to_2", "Año", "x" * 60, "x" * 56 + "_2", "VAR"]
+    column = lambda values, missing, ranges=(): spss.Column("P", "P", pl.Series(values), {}, list(missing), list(ranges))  # noqa: E731
+    assert spss._missing(column([1.0, 7.0], [99.0, 98.0, 99.0])) == [98.0, 99.0]
+    assert spss._missing(column([1.0, 7.0], [96.0, 97.0, 98.0, 99.0])) == [dict(lo=96.0, hi=99.0)]
+    assert spss._missing(column([1.0, 7.0], [-1.0, 97.0, 98.0, 99.0])) == [dict(lo=97.0, hi=99.0), -1.0]
+    assert spss._missing(column([1.0], [], [(90.0, 99.0)])) == [dict(lo=90.0, hi=99.0)]
+    with pytest.raises(ValueError, match="más códigos"):
+        spss._missing(column([1.0, 5.0, 95.5, 97.5], [-1.0, 95.0, 97.0, 99.0]))
 
 
 def test_own_variable_is_a_question_and_a_banner(api, one):
@@ -204,6 +257,10 @@ def test_second_wave_rename_recode_and_scale(api, tmp_path):
     assert d["cards"]["nps"]["n"] == 90 and d["cards"]["nps"]["delta"]["difference"] == pytest.approx(0)
     t = api.post("/tables", json=q | dict(questions=["D1"], banners=[])).json()["tables"][0]
     assert [x["label"] for x in t["rows"]] == ["Hombre", "Mujer"] and [c["n"] for c in t["columns"]] == [100]
+    # En la salida SPSS la segunda ola usa los nombres y los códigos de la primera.
+    df, meta = sav(api, tmp_path, r["key"], "202612")
+    assert df["P2"].to_list() == cases()["P2"] and "P2_NUEVA" not in df.columns
+    assert df["D1"].to_list() == cases()["D1"] and meta.variable_value_labels["D1"] == VALUES["D1"]
     # Declararla nueva deja la ola anterior como «no se preguntó», nunca 0%.
     r = save(api, approve(first), waves, [dict(wave="202612", kind="text_changed", names=["P1"], resolution="New"), *done]).json()
     trend = api.post("/cex", json=q | dict(study=r["key"])).json()["trend"]

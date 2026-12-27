@@ -414,6 +414,16 @@ public sealed partial class RealTests : IAsyncLifetime
             await Send(admin, $"/estudios/{id}{wave2}/entregables", $"/estudios/{id}{wave2}/entregables/generar", new() { ["tipo"] = "excel_client" });
             Assert.Single(store.State(Study()).Artifacts);
 
+            // La base SPSS se descarga, queda en la auditoría y no se puede aprobar ni publicar.
+            await Send(admin, $"/estudios/{id}{wave2}/entregables", $"/estudios/{id}{wave2}/entregables/generar", new() { ["tipo"] = "spss" });
+            var sav = await admin.Http.GetAsync($"/estudios/{id}{wave2}/entregables/archivo/spss", TestContext.Current.CancellationToken);
+            Assert.Equal("2026-11_base_procesada.sav", sav.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+            Assert.Equal("$FL2"u8.ToArray(), (await sav.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken))[..4]);
+            Assert.Contains(store.Audit(5), a => a.Action.StartsWith("Descargó Base procesada en SPSS"));
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.Post($"/estudios/{id}{wave2}/entregables", $"/estudios/{id}{wave2}/entregables/revision", new() { ["tipo"] = "spss", ["estado"] = "Approved" })).StatusCode);
+            Assert.Contains("Seleccione al menos un entregable", await Send(admin, $"/estudios/{id}{wave2}/entregables", $"/estudios/{id}{wave2}/entregables/publicar", new() { ["sel"] = "spss", ["horas"] = "24" }));
+            Assert.Empty(store.PublicationsOf(id));
+
             // Quien no tiene acceso recibe 404; con acceso, entra. Restablecer cierra la sesión.
             var created = await admin.Post("/administracion", "/administracion/usuarios", new() { ["nombre"] = "Ana Inventada", ["correo"] = "ana@prueba.invalid", ["rol"] = Roles.Analyst });
             var temporary = Temporary().Match(await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Groups[1].Value;
@@ -447,7 +457,7 @@ public sealed partial class RealTests : IAsyncLifetime
             var study = store.StudiesFor(store.Users.Single(u => u.Role == Roles.Admin)).Single();
             Assert.Equal(["202610", "202611"], store.CalculableWaves(study));
             Assert.Equal("peso_v1", store.State(study).WeightName);
-            Assert.NotEmpty(store.State(study).Artifacts.Single().Value.Content);
+            Assert.NotEmpty(store.State(study).Artifacts.Single(a => a.Key.Kind == "excel_client").Value.Content);
             Assert.Contains(store.Audit(), a => a.Action.Contains("Resolvió ID duplicados"));
         }
         // La auditoría no se puede modificar ni desde fuera de la aplicación.

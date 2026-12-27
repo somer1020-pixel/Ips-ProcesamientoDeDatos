@@ -118,7 +118,7 @@ public record TextGroup(string Id, List<string> Texts, int Cases, int? Suggested
 public record CodebookItem(int Code, string Label, int? Parent);
 public record OpenText(int Cases, int Answered, List<TextGroup> Groups, List<CodebookItem> Codebook, string Title);
 public record CodingImport(List<string> Errors, Dictionary<string, List<int>> Assigned);
-public record ConsistencyRow(string Name, string Unit, string? Excel, string? Html, string? Pptx, bool Match, bool Complete);
+public record ConsistencyRow(string Name, string Unit, string? Excel, string? Spss, string? Html, string? Pptx, bool Match, bool Complete);
 
 // Solicitudes.
 public record EngineRules

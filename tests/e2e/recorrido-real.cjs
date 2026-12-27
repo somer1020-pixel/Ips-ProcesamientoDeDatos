@@ -111,6 +111,8 @@ function totp(key) {
   await page.goto(`${base}${two}/entregables`);
   await page.click('button:has-text("Generar todos")'); await page.waitForSelector('text=Generado con las versiones');
   await check('19-entregables');
+  const [sav] = await Promise.all([page.waitForEvent('download'), page.click('a[href$="/archivo/spss"]')]);
+  assert.equal(sav.suggestedFilename(), '2026-11_base_procesada.sav'); assert.equal(await page.locator('text=Difiere o falta').count(), 0, 'mismas cifras en todas las salidas');
   const text = await page.innerText('main');
   assert.ok(text.includes('NOMBRE_CLIENTE') && !text.includes('Persona inventada'), 'datos personales protegidos');
   await visit('/administracion', '20-administracion');

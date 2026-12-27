@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import polars as pl
+import pyreadstat
 import pytest
 from engine import service
 from engine.api.app import app
@@ -105,6 +106,14 @@ def test_mismo_estudio_en_spss_y_en_dimensions_da_lo_mismo(api, tmp_path):
     (spss, a), (dimensions, b) = results
     assert spss.columns == dimensions.columns and spss.equals(dimensions)
     assert a == b and "cards" in b
+    # También el .sav de salida, con sus etiquetas.
+    for study in (SPSS, STUDY):
+        key = "r" + study + "." + next((tmp_path / "datos/studies" / study / "snapshots").glob("*.json")).stem
+        content = api.post("/exports/spss", json=dict(study=key, waves=["202610"], wave="202610", questions=["P1"])).content
+        (tmp_path / "salida.sav").write_bytes(content)
+        df, meta = pyreadstat.read_sav(str(tmp_path / "salida.sav"), output_format="polars")
+        assert df.height == 300 and df["CSAT_GRUPO"].to_list().count(3.0) == 180
+        assert "Norte" in {x for v in meta.variable_value_labels.values() for x in v.values()}
     assert "63.15" in str(b)  # 60/95, calculado a mano en crear_sav.py
 
 

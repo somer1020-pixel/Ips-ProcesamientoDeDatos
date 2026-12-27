@@ -100,7 +100,7 @@ engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && engine/.venv/bi
 - **Casos reales de BHT:** todavía solo en la demostración.
 - **Trabajos en segundo plano:** la cola vive en memoria. Si la aplicación se reinicia, hay que pedir de nuevo el trabajo en curso. Los entregables ya generados se conservan.
 - **Una sola instancia:** no admite varios servidores a la vez.
-- **Salida SPSS:** pendiente de confirmar los términos de uso del módulo SPSS I/O.
+- **Salida SPSS:** se comprobó leyendo el archivo generado, no con SPSS Statistics. Abra el primero en SPSS y revise tildes, fechas y etiquetas.
 - **Lealtad, riesgo de fuga y brand equity:** aparecen «Sin calcular» hasta tener las fórmulas de la empresa.
 - **Conversión entre escalas:** si una pregunta cambia de escala, la serie se corta. No hay fórmula de conversión definida.
 - **Retención y respaldos:** se configuran fuera de la aplicación, según lo que decida la empresa.

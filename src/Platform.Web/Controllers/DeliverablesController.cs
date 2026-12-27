@@ -63,7 +63,7 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
     [HttpGet("")]
     public async Task<IActionResult> Index(List<string>? sel, CancellationToken ct)
     {
-        var chosen = sel is { Count: > 0 } ? [.. Deliverables.For(Study).Select(k => k.Kind).Where(sel.Contains)] : Deliverables.For(Study).Select(k => k.Kind).ToList();
+        var chosen = sel is { Count: > 0 } ? [.. Deliverables.ForClient(Study).Select(k => k.Kind).Where(sel.Contains)] : Deliverables.ForClient(Study).Select(k => k.Kind).ToList();
         var consistency = await service.Consistency(Study, Wave, ct);
         return View("~/Views/Studies/Deliverables.cshtml", new DeliverablesPage(store.State(Study), chosen, consistency, service.Obstacles(Study, Wave, chosen, consistency), store.PublicationsOf(Study.Id)));
     }
@@ -87,7 +87,7 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
     [HttpPost("revision")]
     public IActionResult Review(string tipo, ReviewStatus estado)
     {
-        Kind(tipo);
+        if (Deliverables.ForClient(Study).All(k => k.Kind != tipo)) throw new ResourceNotFoundException();
         if (store.Deliverable(Study, Wave, tipo).File is null || estado is not (ReviewStatus.InReview or ReviewStatus.Approved)) { Fail("Genere el entregable antes de revisarlo."); return Back(); }
         lock (store.State(Study).Sync) store.State(Study).Reviews[StudyState.ReviewKey(Wave, tipo)] = estado;
         store.Log(Shell.User.Name, $"{(estado == ReviewStatus.Approved ? "Aprobó" : "Envió a revisión")} {Deliverables.Find(tipo)!.Name}, ola {Format.Wave(Wave)}");
@@ -98,13 +98,14 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
     public IActionResult Open(string tipo)
     {
         var file = store.Deliverable(Study, Wave, Kind(tipo)).File ?? throw new ResourceNotFoundException();
+        if (Deliverables.Find(tipo)!.Internal) store.Log(Shell.User.Name, $"Descargó {Deliverables.Find(tipo)!.Name} de {Study.Name}, ola {Format.Wave(Wave)}");
         return File(file.Content, file.MediaType, $"{Format.Wave(Wave)}_{file.FileName}");
     }
 
     [HttpPost("publicar")]
     public async Task<IActionResult> Publish(List<string> sel, bool verbatims, bool baseCliente, int horas, CancellationToken ct)
     {
-        var kinds = Deliverables.For(Study).Select(k => k.Kind).Where(sel.Contains).ToList();
+        var kinds = Deliverables.ForClient(Study).Select(k => k.Kind).Where(sel.Contains).ToList();
         var obstacles = service.Obstacles(Study, Wave, kinds, await service.Consistency(Study, Wave, ct));
         if (obstacles.Count > 0) { Fail("No se publicó. " + string.Join(" ", obstacles)); return Back(); }
         if (!baseCliente) kinds.Remove("excel_client");
