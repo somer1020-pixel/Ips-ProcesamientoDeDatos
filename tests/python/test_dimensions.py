@@ -3,12 +3,14 @@
 import shutil
 import sqlite3
 import sys
+import zipfile
 from pathlib import Path
 
 import polars as pl
 import pytest
 from engine import service
 from engine.api.app import app
+from engine.readers.dimensions.database import SqliteFile, WideFile, open_database
 from engine.readers.dimensions.reader import Category, numbering
 from engine.readers.spss import study as real
 from fastapi.testclient import TestClient
@@ -136,7 +138,7 @@ def test_un_par_que_no_corresponde_se_rechaza_con_el_motivo(api, tmp_path, sql, 
 def test_archivos_ajenos_o_danados(api, tmp_path):
     ddf, mdd = (tmp_path / "uno.ddf").read_bytes(), (tmp_path / "uno.mdd").read_text("utf-8")
     for i, (data, text, message) in enumerate([
-        (b"PK\x03\x04" + b"0" * 50, mdd, ".dzf"), (ddf[:6000], mdd, "dañado"), (ddf, "no es xml", "no se puede leer"), (ddf, "<xml/>", "no tiene un cuestionario"),
+        (b"PK\x03\x04" + b"0" * 50, mdd, "no es de Dimensions"), (ddf[:6000], mdd, "dañado"), (ddf, "no es xml", "no se puede leer"), (ddf, "<xml/>", "no tiene un cuestionario"),
         (ddf, '<!DOCTYPE x [<!ENTITY a "b">]>' + mdd[mdd.index("<xml>"):], "no admitida"), (ddf, mdd.replace('name="P', 'name="Q').replace('"FO', '"XX').replace('"C', '"Z').replace('"NOM', '"X'), "no corresponden"),
     ]):
         (tmp_path / "uno.ddf").write_bytes(data)
@@ -173,6 +175,63 @@ def test_loops_anidados_y_numericos(api, tmp_path):
     assert df["Visita[{1}].minutos"].to_list()[:4] == [5, None, 9, None] and df["Visita[{2}].minutos"].to_list()[:2] == [8, None]
     assert df["Visita[{2}].Tema[{b}].nota"].to_list()[:2] == [7, None]
     assert df["Visita[{1}].Tema[{b}].nota"].null_count() == 300
+
+
+WIDE = Path(__file__).parents[1] / "fixtures/synthetic"
+
+
+def test_una_tabla_con_mas_de_2000_columnas_se_lee_completa(api, tmp_path):
+    from synthetic.crear_ancho import note
+
+    for x in ("mdd", "ddf"):
+        shutil.copy(WIDE / f"ancho.{x}", tmp_path)
+    db = open_database(tmp_path / "ancho.ddf")
+    assert isinstance(db, WideFile) and len(db.columns("L1")) == 2604
+    r = load(api, tmp_path, "ancho")
+    assert r.status_code == 200, r.text
+    assert r.json()["cases"] == 30 and len(r.json()["variables"]) == 2602
+    df = pl.read_parquet(tmp_path / "datos/studies" / STUDY / "files" / A / "responses.parquet")
+    for i in range(2600):
+        assert df[f"Q{i}"].to_list() == [note(c, i) for c in range(30)], i
+    assert df["COMENTARIO"].to_list() == [("Comentario ñandú %d " % c * (c % 5 * 40)).strip() or None for c in range(30)]
+
+
+@pytest.mark.parametrize("encoding", ["UTF-8", "UTF-16le", "UTF-16be"])
+@pytest.mark.parametrize("page, key", [(512, "INTEGER PRIMARY KEY"), (4096, "INTEGER"), (65536, "INTEGER NOT NULL PRIMARY KEY")])
+def test_el_lector_propio_coincide_con_sqlite(tmp_path, encoding, page, key):
+    path = tmp_path / "x.ddf"
+    db = sqlite3.connect(path)
+    db.execute(f"PRAGMA page_size = {page}")
+    db.execute(f"PRAGMA encoding = '{encoding}'")
+    db.execute(f'CREATE TABLE L1 ([:P1] INTEGER, [:P0] {key}, "raro ""x"", (y):X" TEXT, [r:D] REAL, `w`, {", ".join(f"[c{i}:L]" for i in range(300))})')
+    values = [None, 0, 1, -1, 127, -129, 40000, 2**23, -(2**40), 2**63 - 1, -(2**63), .5, -1e300, "", "ñá€😀", "z" * 3000, b"\x00\x01"]
+    for i in range(80):
+        db.execute(f"INSERT INTO L1 VALUES ({', '.join('?' * 305)})", [i, (i * 37) % 80 + 1, str(values[i % 17])[:900], i / 3, *(values[(i * 7 + j) % 17] for j in range(301))])
+    db.execute("DELETE FROM L1 WHERE rowid % 7 = 0")
+    db.execute("ALTER TABLE L1 ADD COLUMN [tarde:L] INTEGER")
+    db.commit()
+    db.close()
+    one, two = SqliteFile(path), WideFile(path)
+    names = one.columns("L1")
+    assert two.columns("L1") == names and two.tables() == one.tables()
+    for part in (names[:200], names[200:], names[5:9], [names[3], names[1]]):
+        assert two.rows("L1", part, ":P0") == one.rows("L1", part, ":P0")
+    one.close()
+
+
+def test_dzf(api, tmp_path):
+    direct = load(api, tmp_path, "uno").json()
+    folder = place(tmp_path, "uno", B)
+    (folder / "original.ddf").unlink()
+    with zipfile.ZipFile(folder / "original.dzf", "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(tmp_path / "uno.ddf", "uno.ddf")
+        z.writestr("DataVersionInfo", "1")
+    r = api.post(f"/real/{STUDY}/files/{B}")
+    assert r.status_code == 200 and r.json() == direct
+    assert sorted(x.name for x in folder.iterdir()) == ["meta.json", "original.dzf", "original.mdd", "responses.parquet"]  # sin copia descomprimida
+    (folder / "original.dzf").write_bytes(b"PK otro formato")
+    r = api.post(f"/real/{STUDY}/files/{B}")
+    assert r.status_code == 422 and "no se puede descomprimir" in r.text
 
 
 def test_codigo_de_cada_categoria():

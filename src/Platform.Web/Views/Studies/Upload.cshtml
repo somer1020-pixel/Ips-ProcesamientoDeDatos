@@ -22,7 +22,7 @@
 <form method="post" action="@root/carga" enctype="multipart/form-data" asp-antiforgery="true" class="pila zona-carga">
   <h3>Arrastre el archivo aquí</h3>
   <p class="muted">@(spss ? "Un .sav o .zsav." : "Suba el MDD y el DDF juntos: se comprueba que tengan el mismo nombre.") Use solo datos sintéticos en esta versión.</p>
-  <input id="archivos" type="file" name="archivos" data-auto class="visually-hidden" tabindex="-1" aria-label="Archivo de origen" accept="@(spss ? ".sav,.zsav" : ".mdd,.ddf")" multiple="@(!spss)">
+  <input id="archivos" type="file" name="archivos" data-auto class="visually-hidden" tabindex="-1" aria-label="Archivo de origen" accept="@(spss ? ".sav,.zsav" : ".mdd,.ddf,.dzf")" multiple="@(!spss)">
   <button type="button" class="btn sec" data-pick="archivos">Elegir archivo</button>
 </form>
 @if (Model.Upload is { } u)

@@ -89,8 +89,8 @@ def import_file(study: str, file: str) -> dict[str, Any]:
     original = next((p for p in (folder / "original.sav", folder / "original.zsav") if p.exists()), None)
     if original is not None:
         structure = reader.read(original, folder)
-    elif (folder / "original.mdd").exists() and (folder / "original.ddf").exists():
-        structure = dimensions.read(folder / "original.mdd", folder / "original.ddf", folder)
+    elif (folder / "original.mdd").exists() and (cases := next((p for p in (folder / "original.ddf", folder / "original.dzf") if p.exists()), None)):
+        structure = dimensions.read(folder / "original.mdd", cases, folder)
     else:
         raise ValueError("No se encontró el archivo original.")
     return dict(cases=structure["cases"], concepts=CONCEPTS, variables=suggest(structure["variables"]))

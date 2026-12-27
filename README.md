@@ -96,7 +96,7 @@ engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && engine/.venv/bi
 
 - **Resultados de referencia:** los cálculos se probaron contra casos hechos a mano, no contra tablas de la empresa. Compare un estudio conocido antes de entregar resultados.
 - **Archivos MDD/DDF de la empresa:** el lector se probó con archivos inventados que siguen el formato documentado, no con archivos generados por Dimensions. Compare las frecuencias del primer estudio con las de Dimensions antes de publicarlo.
-- **Archivos .dzf y tablas DDF con más de 2000 columnas:** no se leen. Exporte un `.ddf`, con menos variables si hace falta.
+- **Archivos .dzf:** se leen si son un ZIP con el `.ddf` dentro, que es lo que sugiere la documentación. Falta comprobarlo con uno generado por Dimensions.
 - **Casos reales de BHT:** todavía solo en la demostración.
 - **Trabajos en segundo plano:** la cola vive en memoria. Si la aplicación se reinicia, hay que pedir de nuevo el trabajo en curso. Los entregables ya generados se conservan.
 - **Una sola instancia:** no admite varios servidores a la vez.
@@ -112,6 +112,7 @@ La aplicación lee los dos archivos directamente; no necesita Dimensions ni lice
 - Cada iteración de una grilla o loop es una variable: `P4[{espera}].nota`.
 - Cada categoría de una pregunta múltiple es una variable No/Sí: `P6{cuenta}`.
 - El código de una categoría sale del número escrito en su etiqueta, su nombre, su propiedad de valor o su factor, en ese orden. Si no hay números, la variable queda como texto. Revise las escalas en Mapeo.
+- No hay tope de 2000 columnas por tabla. Una tabla más ancha se lee con `engine/readers/dimensions/database.py`, porque el SQLite de Python no la abre.
 - Las entrevistas incompletas o de prueba entran al cálculo, con una advertencia en Carga y validación.
 
 ### Comparar con Dimensions instalado

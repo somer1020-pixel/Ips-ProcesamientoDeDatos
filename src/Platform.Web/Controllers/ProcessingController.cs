@@ -86,12 +86,12 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         return Back(Url_("carga"));
     }
 
-    /// <summary>Un .sav o .zsav, o un .mdd con su .ddf del mismo nombre. Se comprueba el contenido, no solo la extensión.</summary>
+    /// <summary>Un .sav o .zsav, o un .mdd con su .ddf o .dzf del mismo nombre. Se comprueba el contenido, no solo la extensión.</summary>
     private static async Task<string?> FileProblem(List<IFormFile> files, CancellationToken ct)
     {
         string[] kinds = [.. files.Select(f => Path.GetExtension(f.FileName).ToLowerInvariant()).Order()];
-        if (kinds is [".mdd"] or [".ddf"]) return $"Falta el archivo {(kinds[0] == ".mdd" ? "DDF" : "MDD")}. Elija los dos archivos a la vez: manteniendo Ctrl, haga clic en cada uno.";
-        if (kinds is not ([".sav"] or [".zsav"] or [".ddf", ".mdd"])) return "Suba un archivo .sav o .zsav, o el par MDD y DDF juntos.";
+        if (kinds is [".mdd"] or [".ddf"] or [".dzf"]) return $"Falta el archivo {(kinds[0] == ".mdd" ? "DDF" : "MDD")}. Elija los dos archivos a la vez: manteniendo Ctrl, haga clic en cada uno.";
+        if (kinds is not ([".sav"] or [".zsav"] or [".ddf", ".mdd"] or [".dzf", ".mdd"])) return "Suba un archivo .sav o .zsav, o el par MDD y DDF juntos.";
         if (files.Count == 2 && !Path.GetFileNameWithoutExtension(files[0].FileName).Equals(Path.GetFileNameWithoutExtension(files[1].FileName), StringComparison.OrdinalIgnoreCase))
             return "El MDD y el DDF tienen nombres distintos. Suba el par del mismo estudio.";
         foreach (var file in files)
@@ -100,7 +100,9 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
             var head = new byte[16];
             await using var stream = file.OpenReadStream();
             var read = System.Text.Encoding.ASCII.GetString(head, 0, await stream.ReadAtLeastAsync(head, head.Length, false, ct));
-            var valid = Path.GetExtension(file.FileName).ToLowerInvariant() switch { ".ddf" => read == "SQLite format 3\0", ".mdd" => true, _ => read.StartsWith("$FL2") || read.StartsWith("$FL3") };
+            var valid = Path.GetExtension(file.FileName).ToLowerInvariant() switch { ".ddf" => read == "SQLite format 3\0", ".dzf" => read.StartsWith("PK"), ".mdd" => true, _ => read.StartsWith("$FL2") || read.StartsWith("$FL3") };
+            if (!valid && Path.GetExtension(file.FileName).Equals(".dzf", StringComparison.OrdinalIgnoreCase))
+                return "El archivo DZF no se puede descomprimir. Ábralo en Dimensions: junto a él aparece el .ddf, que sí se puede cargar.";
             if (!valid) return $"El archivo {Path.GetFileName(file.FileName)} no se puede leer como {(files.Count == 2 ? "DDF de Dimensions" : "SPSS")}.";
         }
         return null;

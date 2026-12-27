@@ -6,11 +6,11 @@
 <div class="c2"><form method="post" action="/estudios/@study.Id/nueva-ola" enctype="multipart/form-data" asp-antiforgery="true" class="card pila3" data-ocupado="Leyendo los casos…">
   <h2>Archivo de origen</h2>
   <div class="campo" style="max-width: 220px"><label for="mes">Mes de la ola</label><input id="mes" name="mes" class="inp" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" value="@Model" required></div>
-  <div class="campo"><label for="archivo">Archivo SPSS, o par MDD y DDF</label><input id="archivo" name="archivo" class="inp" type="file" accept=".sav,.zsav,.mdd,.ddf" multiple required aria-describedby="archivo-ayuda"><p id="archivo-ayuda" class="cap">Para Dimensions, elija los dos archivos a la vez: mantenga Ctrl y haga clic en cada uno.</p></div>
+  <div class="campo"><label for="archivo">Archivo SPSS, o par MDD y DDF</label><input id="archivo" name="archivo" class="inp" type="file" accept=".sav,.zsav,.mdd,.ddf,.dzf" multiple required aria-describedby="archivo-ayuda"><p id="archivo-ayuda" class="cap">Para Dimensions, elija los dos archivos a la vez: mantenga Ctrl y haga clic en cada uno.</p></div>
   @if (study.Waves.Any(w => Format.Wave(w.Wave) == Model)) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar la ola @Model. El archivo anterior se conserva.</span></label> }
   <div class="fila"><button class="btn">Cargar ola</button><a class="btn sec" href="/estudios">Cancelar</a></div>
 </form></div>
 <div class="pila3 c1"><section class="card pila3"><h2>Antes de cargar</h2>
-<ul class="pila" style="padding-left: 18px"><li>Por ola, un archivo .sav o .zsav, o un .mdd con su .ddf del mismo nombre. Hasta 200 MB en total.</li><li>El primer estudio desde MDD y DDF debe compararse con las frecuencias de Dimensions antes de publicarse.</li><li>Una variable debe identificar cada encuesta.</li><li>Nombres, teléfonos, correos y documentos se detectan y no se copian al cálculo. Revise el resultado en Mapeo.</li></ul></section>
+<ul class="pila" style="padding-left: 18px"><li>Por ola, un archivo .sav o .zsav, o un .mdd con su .ddf o .dzf del mismo nombre. Hasta 200 MB en total.</li><li>El primer estudio desde MDD y DDF debe compararse con las frecuencias de Dimensions antes de publicarse.</li><li>Una variable debe identificar cada encuesta.</li><li>Nombres, teléfonos, correos y documentos se detectan y no se copian al cálculo. Revise el resultado en Mapeo.</li></ul></section>
 @if (study.Waves.Count > 0) { <section class="card pila3"><h2>Olas cargadas</h2><div class="fila">@foreach (var w in study.Waves.Reverse()) {<a class="chip" href="/estudios/@study.Id/olas/@Format.Wave(w.Wave)/carga">@Format.Wave(w.Wave)</a>}</div></section> }
 </div></div>

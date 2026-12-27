@@ -8,8 +8,13 @@ se usa como código, porque puede cambiar de una ola a otra.
 
 import datetime as dt
 import re
+import shutil
 import sqlite3
+import struct
+import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from itertools import product
@@ -19,9 +24,11 @@ from typing import Any
 import polars as pl
 
 from ..spss.reader import describe, save, special
+from .database import DAMAGED, Database, open_database
 
 EPOCH = dt.datetime(1899, 12, 30)
-MAX_COLUMNS = 20_000
+MAX_COLUMNS = 100_000
+MAX_BYTES = 4 << 30
 NO_ANSWER_NAMES = {"dk", "ref", "na", "dontknow", "refused", "noanswer"}
 LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 SYSTEM = ("respondent", "datacollection", "datacleaning", "dataqualitycontrol")
@@ -231,6 +238,8 @@ def _chosen(value: Any, name: str) -> list[int] | None:
     """Categorías elegidas: un número o «;1;5;». Nulo, -1 y vacío: sin respuesta."""
     if value is None:
         return None
+    if type(value) is int:
+        return None if value == -1 else [value]
     try:
         found = [int(float(x)) for x in re.split(r"[;,\s{}]+", str(value)) if x and x.lower() != "null"]
     except ValueError as e:
@@ -253,7 +262,7 @@ class Level:
 
 
 class _Reader:
-    def __init__(self, questionnaire: Questionnaire, db: sqlite3.Connection):
+    def __init__(self, questionnaire: Questionnaire, db: Database):
         self.q, self.db = questionnaire, db
         self.variables: list[dict[str, Any]] = []
         self.columns: list[pl.Series] = []
@@ -264,14 +273,13 @@ class _Reader:
         self.cases = 0
 
     def query(self, table: str, columns: list[str]) -> list[tuple]:
-        quote = lambda x: '"' + x.replace('"', '""') + '"'  # noqa: E731
-        return self.db.execute(f"SELECT {', '.join(map(quote, columns))} FROM {quote(table)} ORDER BY {quote(':P0')}").fetchall()
+        return self.db.rows(table, columns, order=":P0")
 
     def run(self) -> None:
-        tables = {name for (name,) in self.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        tables = self.db.tables()
         if not {"L1", "Levels"} <= tables:
             raise ValueError("El archivo DDF no tiene las tablas de Dimensions (L1 y Levels).")
-        info = {str(r[0]): (str(r[1] or ""), str(r[2] or "")) for r in self.db.execute('SELECT TableName, ParentName, DSCTableName FROM "Levels"')}
+        info = {str(r[0]): (str(r[1] or ""), str(r[2] or "")) for r in self.db.rows("Levels", ["TableName", "ParentName", "DSCTableName"])}
         levels = {"L1": Level("L1", self.q.top, "", [])}
         self.cases = len(rows := self.query("L1", [":P0"]))
         if not self.cases:
@@ -291,7 +299,7 @@ class _Reader:
                 levels[t] = level
                 pending.remove(t)
         for level in levels.values():
-            level.columns = [r[1] for r in self.db.execute(f'PRAGMA table_info("{level.table}")')]
+            level.columns = self.db.columns(level.table)
         self._same_study(levels["L1"])
         for level in levels.values():
             self._read(level)
@@ -456,20 +464,38 @@ class _Reader:
         return out
 
 
-def read(mdd: Path, ddf: Path, folder: Path) -> dict[str, Any]:
-    """Convierte el par original, que no se modifica. Devuelve la estructura."""
-    questionnaire = Questionnaire(mdd)
-    with ddf.open("rb") as f:
-        if f.read(16) != b"SQLite format 3\0":
-            raise ValueError("El archivo DDF no es de Dimensions. Si es un .dzf, ábralo en Dimensions y expórtelo como .ddf.")
-    db = sqlite3.connect(ddf.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+def _extract(compressed: Path, folder: Path) -> Path:
+    """Un .dzf contiene el .ddf comprimido."""
     try:
-        db.text_factory = lambda b: b.decode("utf-8", "replace")
-        reader = _Reader(questionnaire, db)
-        reader.run()
-    except sqlite3.Error as e:
-        reason = "tiene más columnas de las que esta versión puede leer. Exporte solo las variables que necesita" if "too many columns" in str(e) else "está dañado o incompleto. Ciérrelo en Dimensions y expórtelo otra vez"
-        raise ValueError(f"El archivo DDF {reason}.") from e
-    finally:
-        db.close()
+        with zipfile.ZipFile(compressed) as z:
+            inside = [x for x in z.infolist() if x.filename.lower().endswith(".ddf")]
+            if len(inside) != 1:
+                raise ValueError("El archivo DZF no contiene un DDF.")
+            if inside[0].file_size > MAX_BYTES:
+                raise ValueError("El DDF comprimido en el DZF supera 4 GB.")
+            with z.open(inside[0]) as source, (folder / "casos.ddf").open("wb") as target:
+                shutil.copyfileobj(source, target)
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error) as e:
+        raise ValueError("El archivo DZF no se puede descomprimir. Ábralo en Dimensions: junto a él aparece el .ddf, que sí se puede cargar.") from e
+    return folder / "casos.ddf"
+
+
+def read(mdd: Path, cases: Path, folder: Path) -> dict[str, Any]:
+    """Convierte el par original (.mdd con su .ddf o .dzf), que no se modifica. Devuelve la estructura."""
+    questionnaire = Questionnaire(mdd)
+    # La copia descomprimida tiene datos personales: se borra al terminar.
+    with tempfile.TemporaryDirectory(dir=folder) as temporary:
+        ddf = _extract(cases, Path(temporary)) if cases.suffix == ".dzf" else cases
+        with ddf.open("rb") as f:
+            if f.read(16) != b"SQLite format 3\0":
+                raise ValueError("El archivo DDF no es de Dimensions.")
+        try:
+            db = open_database(ddf)
+            try:
+                reader = _Reader(questionnaire, db)
+                reader.run()
+            finally:
+                db.close()
+        except (sqlite3.Error, struct.error, IndexError) as e:
+            raise ValueError(DAMAGED) from e
     return save(folder, reader.cases, reader.variables, reader.columns, notes=reader.notes())

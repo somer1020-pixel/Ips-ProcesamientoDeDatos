@@ -434,7 +434,7 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 - El par MDD + DDF se lee en el motor, sin Dimensions: el MDD es XML y el DDF es SQLite. La sección 11 pedía el proveedor OLE DB; `Platform.DimensionsReader` queda para contrastar.
 - La aprobación de la sección 11 sigue pendiente: falta comparar un estudio de la empresa con las frecuencias de Dimensions. Las pruebas usan archivos inventados y dan lo mismo que el SPSS con los mismos casos.
 - Grillas, loops y múltiples se abren en columnas. El número interno de categoría no se usa como código, porque cambia entre archivos.
-- No se leen archivos .dzf.
+- Las tablas del DDF con más de 2000 columnas se leen con un lector propio del formato SQLite. El archivo .dzf se trata como ZIP, por confirmar.
 
 #### Desviaciones de la versión 2.0.0
 
