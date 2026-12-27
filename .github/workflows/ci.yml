@@ -80,8 +80,15 @@ jobs:
       - run: pip install uv
       - run: uv sync --project engine --locked
       - run: sqllocaldb start MSSQLLocalDB
-      - name: Inicio con el perfil de casos reales
+      - name: Navegador
         run: |
+          npm install --no-save --prefix "$env:RUNNER_TEMP/navegador" playwright@1
+          $env:NODE_PATH = "$env:RUNNER_TEMP/navegador/node_modules"
+          node "$env:NODE_PATH/playwright/cli.js" install chromium
+      - name: Inicio con el perfil de casos reales y recorrido
+        # En un solo paso: GitHub cierra los procesos al terminar cada uno.
+        run: |
+          $env:NODE_PATH = "$env:RUNNER_TEMP/navegador/node_modules"
           $app = Start-Process powershell -ArgumentList '-ExecutionPolicy', 'Bypass', '-File', 'scripts/iniciar.ps1' -PassThru -NoNewWindow -RedirectStandardOutput app.log -RedirectStandardError app.err
           $ok = $false
           foreach ($i in 1..90) {
@@ -89,11 +96,6 @@ jobs:
             Start-Sleep 1
           }
           if (-not $ok) { Get-Content app.log, app.err; throw 'La aplicación o el motor no respondieron.' }
-      - name: Recorrido con casos reales
-        run: |
-          npm install --no-save --prefix "$env:RUNNER_TEMP/navegador" playwright@1
-          $env:NODE_PATH = "$env:RUNNER_TEMP/navegador/node_modules"
-          node "$env:NODE_PATH/playwright/cli.js" install chromium
           engine/.venv/Scripts/python.exe tests/fixtures/crear_sav.py "$env:RUNNER_TEMP/olas"
           node tests/e2e/recorrido-real.cjs "$env:RUNNER_TEMP/olas"
           if ($LASTEXITCODE -ne 0) { Get-Content app.log, app.err; exit 1 }

@@ -62,7 +62,8 @@ if (!demo.Enabled)
     if (OperatingSystem.IsWindows()) keys.ProtectKeysWithDpapi(protectToLocalMachine: true);
 }
 builder.Services.AddSingleton<PlatformStore>();
-builder.Services.AddHostedService<EngineHost>();
+builder.Services.AddSingleton<EngineHost>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EngineHost>());
 builder.Services.AddSingleton<EngineProcess>();
 builder.Services.AddSingleton<JobQueue>();
 builder.Services.AddHostedService<JobWorker>();

@@ -217,7 +217,11 @@ public sealed class AccountController(IOptions<DemoOptions> demo, LoginGuard gua
                 return View("Message", new MessageModel("El estudio cambió mientras usted trabajaba", e.Message, id));
             case EngineUnavailableException e:
                 Response.StatusCode = 503;
-                return View("Message", new MessageModel(e.Message, "El motor puede tardar unos segundos en iniciar. Vuelva a cargar la página. Si continúa, revise el registro de la aplicación. Sus decisiones no se pierden.", id));
+                return View("Message", new MessageModel(e.Message, "La primera vez descarga sus componentes y puede tardar unos minutos. Vuelva a cargar la página. Sus decisiones no se pierden.", id)
+                {
+                    // El detalle solo se muestra en el equipo de quien prueba, nunca en un servidor.
+                    Details = environment.IsDevelopment() || environment.IsEnvironment("Local") ? services.GetRequiredService<EngineHost>().Recent : [],
+                });
             default:
                 Response.StatusCode = 500;
                 return View("Message", new MessageModel("Ocurrió un error inesperado", "Vuelva a intentarlo. Si continúa, informe el código de registro.", id));
@@ -236,4 +240,7 @@ public sealed class AccountController(IOptions<DemoOptions> demo, LoginGuard gua
 public sealed record LoginModel(string? ReturnUrl, string Email, string? Error, string? Hint);
 public sealed record EnrollModel(string? ReturnUrl, string Key, string Qr, string? Error);
 public sealed record ConfigureModel(string Name, string Email, string? Error);
-public sealed record MessageModel(string Title, string Text, string? Code);
+public sealed record MessageModel(string Title, string Text, string? Code)
+{
+    public IReadOnlyList<string> Details { get; init; } = [];
+}

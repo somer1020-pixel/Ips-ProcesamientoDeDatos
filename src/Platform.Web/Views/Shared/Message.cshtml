@@ -9,5 +9,6 @@
   <h1>@Model.Title</h1>
   <p class="muted">@Model.Text</p>
   @if (Model.Code is not null) { <p class="cap">Código de registro: <span class="mono">@Model.Code</span></p> }
+  @if (Model.Details.Count > 0) { <pre class="mono" style="max-width: 100%; margin: 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere">@string.Join("\n", Model.Details)</pre> }
   <a class="btn sec" href="/">Volver al inicio</a>
 </section>

@@ -14,6 +14,20 @@ namespace Platform.Infrastructure;
 /// </summary>
 public sealed class EngineHost(IOptions<EngineOptions> options, ILogger<EngineHost> logger) : BackgroundService
 {
+    private readonly Queue<string> _recent = new();
+
+    /// <summary>Lo último que informó el arranque, para mostrarlo en el equipo de quien prueba.</summary>
+    public IReadOnlyList<string> Recent { get { lock (_recent) return [.. _recent]; } }
+
+    private void Note(string text)
+    {
+        lock (_recent)
+        {
+            _recent.Enqueue($"{DateTime.Now:HH:mm:ss} {text}");
+            while (_recent.Count > 15) _recent.Dequeue();
+        }
+    }
+
     public static void Prepare(EngineOptions o)
     {
         if (!o.Managed) return;
@@ -49,6 +63,7 @@ public sealed class EngineHost(IOptions<EngineOptions> options, ILogger<EngineHo
             catch (OperationCanceledException) { return; }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
+                Note($"No se pudo iniciar «{o.Command}»: {e.Message}. Instale uv y vuelva a abrir Visual Studio.");
                 logger.LogError("No se pudo iniciar el motor con «{Comando}»: {Motivo}. Instale uv (https://docs.astral.sh/uv/) y cierre y abra de nuevo Visual Studio, o revise Engine:Command.", o.Command, e.Message);
             }
             if (started.Elapsed > TimeSpan.FromMinutes(1)) wait = 1;
@@ -62,14 +77,20 @@ public sealed class EngineHost(IOptions<EngineOptions> options, ILogger<EngineHo
         foreach (var a in o.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Concat(["serve", "--port", new Uri(o.Url).Port.ToString(), "--with-parent"])) start.ArgumentList.Add(a);
         start.Environment["ENGINE_KEY"] = o.Key;
         start.Environment["PYTHONUTF8"] = "1";
+        // Las redes de empresa suelen revisar HTTPS con un certificado propio, que solo está en el almacén del sistema.
+        start.Environment.TryAdd("UV_SYSTEM_CERTS", "1");
+        // Las carpetas sincronizadas, como OneDrive, no admiten los enlaces que uv usa por defecto.
+        start.Environment.TryAdd("UV_LINK_MODE", "copy");
         if (o.DataRoot.Length > 0) start.Environment["ENGINE_DATA"] = o.DataRoot;
         using var process = Process.Start(start) ?? throw new InvalidOperationException("El proceso no se inició.");
+        Note($"Iniciando el motor con «{o.Command}»");
         logger.LogInformation("Motor iniciado en {Url}", o.Url);
-        process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) logger.LogWarning("Motor: {Texto}", e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) { Note(e.Data); logger.LogWarning("Motor: {Texto}", e.Data); } };
         process.BeginErrorReadLine();
         try
         {
             await process.WaitForExitAsync(stopping);
+            Note($"El motor terminó con el código {process.ExitCode}. Se reinicia.");
             logger.LogError("El motor terminó con el código {Codigo}. Se reinicia.", process.ExitCode);
         }
         finally

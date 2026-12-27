@@ -24,6 +24,7 @@ if ($LASTEXITCODE -ge 8) { throw 'No se pudo copiar el motor.' }
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $Destino 'python'
 $env:UV_PYTHON_PREFERENCE = 'only-managed'
 $env:UV_LINK_MODE = 'copy'
+if (-not $env:UV_SYSTEM_CERTS) { $env:UV_SYSTEM_CERTS = '1' }
 uv sync --project $motor --locked --no-dev
 if ($LASTEXITCODE -ne 0) { throw 'No se pudieron instalar las dependencias del motor.' }
 
