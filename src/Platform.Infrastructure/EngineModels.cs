@@ -36,7 +36,7 @@ public record QuestionCatalog(List<Question> Questions, List<Banner> Banners)
 // Estudios reales.
 public record ImportedVariable(string Name, string Label, string Alias, string? Concept, int Confidence, int? Low, int? High, string Kind, List<List<string>> Options, List<string> Suspects,
     bool Personal, bool Empty, string Battery);
-public record ImportedFile(int Cases, Dictionary<string, string> Concepts, List<ImportedVariable> Variables);
+public record ImportedFile(int Cases, Dictionary<string, string> Concepts, List<ImportedVariable> Variables, int Reader = 0);
 public record VersionWave(string Wave, int Cases, double Effective, List<string> Duplicates, int Blocking);
 public record StudyVersion(string Key, List<string> Problems, bool HasWeight, bool HasText, List<VersionWave> Waves);
 public record DefinitionWave(string Wave, string File, bool KeepFirst);

@@ -49,6 +49,15 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         return Back($"/estudios/{Study.Id}/olas/{mes}/{(State.PendingMappings > 0 ? "mapeo" : "carga")}");
     }
 
+    [HttpPost("carga/releer")]
+    public async Task<IActionResult> Reread(CancellationToken ct)
+    {
+        if (!State.Real) throw new ResourceNotFoundException();
+        try { Notify(await Workflow.Reread(Study, Shell.User, ct)); }
+        catch (EngineDataException e) { Fail("No se volvió a leer el archivo. " + e.Message); }
+        return Back(Url_("mapeo"));
+    }
+
     [HttpPost("carga/quitar")]
     public async Task<IActionResult> RemoveWave(CancellationToken ct)
     {

@@ -171,6 +171,31 @@ public sealed partial class RealTests : IAsyncLifetime
         var mapping = store.State(Study()).Mapping.ToDictionary(m => m.Name);
         Assert.Equal(("cex.nps", "0 a 10", MappingStatus.Suggested), (mapping["P2"].Concept, mapping["P2"].Scale, mapping["P2"].Status));
         Assert.Equal(("cex.satisfaction_overall", MappingStatus.Approved), (mapping["P1"].Concept, mapping["P1"].Status));
+
+        // Una ola leída con una versión anterior del lector se actualiza sin subir el archivo.
+        Assert.False(store.State(Study()).Files.Single().Outdated);
+        Assert.DoesNotContain("Volver a leer", await admin.Html(page));
+        await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x =>
+        {
+            x.Mapping = [.. x.Mapping.Select(m => m.Name == "P2" ? m with { Concept = null, Scale = null, Status = MappingStatus.Unmapped, Options = [new("_0", "_0")] } : m)];
+            x.Files = [.. x.Files.Select(f => f with { Reader = 0 })];
+        }, TestContext.Current.CancellationToken);
+        var old = store.State(Study()).Files.Single();
+        Assert.Contains("Volver a leer", await admin.Html(page));
+        // Si el original guardado no es el que se cargó, no cambia nada.
+        var original = Path.Combine(_root, "studies", id, "files", old.FileId, "original.mdd");
+        var bytes = await File.ReadAllBytesAsync(original, TestContext.Current.CancellationToken);
+        File.SetAttributes(original, FileAttributes.Normal);
+        await File.AppendAllTextAsync(original, " ", TestContext.Current.CancellationToken);
+        Assert.Contains("no coincide con su huella", await Send(admin, page, $"/estudios/{id}/olas/2026-10/carga/releer", []));
+        Assert.Equal(old, store.State(Study()).Files.Single());
+        await File.WriteAllBytesAsync(original, bytes, TestContext.Current.CancellationToken);
+        Assert.Contains("leído otra vez", await Send(admin, page, $"/estudios/{id}/olas/2026-10/carga/releer", []));
+        var now = store.State(Study());
+        Assert.False(now.Files.Single().Outdated);
+        Assert.NotEqual(old.FileId, now.Files.Single().FileId);
+        Assert.Equal(("cex.nps", "0 a 10", MappingStatus.Suggested), now.Mapping.Where(m => m.Name == "P2").Select(m => (m.Concept, m.Scale, m.Status)).Single());
+        Assert.Equal(MappingStatus.Approved, now.Mapping.Single(m => m.Name == "P1").Status);
     }
 
     [Fact]

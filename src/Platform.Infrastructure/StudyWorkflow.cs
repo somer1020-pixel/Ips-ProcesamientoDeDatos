@@ -115,7 +115,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
             await Change(study, s =>
             {
                 s.Concepts = read.Concepts;
-                s.Files = [.. s.Files.Where(f => f.Wave != wave), new WaveFile(wave, file, info)];
+                s.Files = [.. s.Files.Where(f => f.Wave != wave), new WaveFile(wave, file, info) { Reader = read.Reader }];
                 if (replaced) { s.Weights.Remove(wave); s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != wave)]; }
                 Merge(s, read);
             }, ct);
@@ -127,6 +127,49 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
             storage.DeleteOriginal(study.Id, file);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Lee otra vez los originales de las olas leídas con una versión anterior del lector. Cada lectura va a una copia nueva:
+    /// las versiones ya calculadas no cambian, y si algo falla el estudio queda como estaba.
+    /// </summary>
+    public async Task<string> Reread(Study study, UserAccount user, CancellationToken ct)
+    {
+        var done = new Dictionary<string, (string File, ImportedFile Read)>();
+        var copies = new List<string>();
+        try
+        {
+            foreach (var f in store.State(study).Files.Where(f => f.Outdated))
+            {
+                var (file, sha, _) = await storage.SaveOriginal(study.Id, storage.Originals(study.Id, f.FileId), ct);
+                copies.Add(file);
+                if (sha != f.Upload.Sha256) throw new EngineDataException($"El archivo guardado de la ola {Format.Wave(f.Wave)} no coincide con su huella. Cárguelo otra vez.");
+                done[f.FileId] = (file, await engine.Import(study.Id, file, ct));
+            }
+            if (done.Count == 0) return "Todas las olas ya usan la lectura actual.";
+            await Change(study, s =>
+            {
+                foreach (var f in s.Files.Where(f => done.ContainsKey(f.FileId)).ToList())
+                {
+                    var (file, read) = done[f.FileId];
+                    // Un peso o un cambio entre olas se refiere a categorías: solo sigue valiendo si se leen igual.
+                    var options = s.Mapping.ToDictionary(m => m.Name, m => m.Options);
+                    var same = read.Variables.All(v => options.TryGetValue(v.Name, out var old) && old.SequenceEqual(v.Options.Select(o => new ValueOption(o[0], o[1]))));
+                    if (!same) { s.Weights.Remove(f.Wave); s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != f.Wave)]; }
+                    s.Concepts = read.Concepts;
+                    s.Files[s.Files.IndexOf(f)] = f with { FileId = file, Reader = read.Reader };
+                    Merge(s, read);
+                }
+            }, ct);
+        }
+        catch
+        {
+            foreach (var file in copies) storage.DeleteOriginal(study.Id, file);
+            throw;
+        }
+        store.Log(user.Name, $"Volvió a leer {(done.Count == 1 ? "una ola" : $"{done.Count} olas")} de {study.Name}");
+        var pending = store.State(study).PendingMappings;
+        return $"{(done.Count == 1 ? "Archivo leído" : $"{done.Count} archivos leídos")} otra vez. {(pending > 0 ? $"Hay {pending} asociaciones por revisar." : "No hay asociaciones por revisar.")}";
     }
 
     /// <summary>Las decisiones anteriores se conservan. Solo las variables nuevas llegan como sugerencia.</summary>

@@ -12,6 +12,7 @@
 <div class="entre"><div class="pila gap4"><h1>Mapeo de variables</h1><p class="sub">@all.Count variables: @Count(MappingStatus.Approved) aprobadas, @Count(MappingStatus.Suggested) sugeridas, @Count(MappingStatus.Unmapped) propias, @Count(MappingStatus.Rejected) excluidas y @all.Count(m => m.Personal) con datos personales. La última ola se calcula cuando no quedan sugerencias sin revisar.</p></div>
 <div class="fila">@Ui.Badge("neutral", $"Versión v{Model.State.MappingVersion}")
 @if (Count(MappingStatus.Suggested) == 0) { <a class="btn" href="@root/carga">Ver validación</a> }</div></div>
+<partial name="~/Views/Studies/_Reread.cshtml" model="Model.State" />
 @if (Count(MappingStatus.Suggested) == 0 && Model.State.Problems.Count > 0) { <div class="aviso warning">Falta @string.Join(" y ", Model.State.Problems).</div> }
 <div class="fila fin gap16">
 <form class="fila fin gap16" method="get" action="@root/mapeo" hx-boost="true" style="flex: 3 1 420px">

@@ -1,0 +1,7 @@
+@model StudyState
+@inject Shell Shell
+@if (Model.Files.Any(f => f.Outdated))
+{
+<div class="aviso warning"><strong>La aplicación ahora lee mejor los archivos, pero este estudio conserva la lectura anterior.</strong><span>Vuelva a leerlo para actualizar escalas, etiquetas y datos personales. No hace falta subir el archivo. Se conserva lo que ya aprobó. Si cambian las categorías, tendrá que definir otra vez el peso y los cambios entre olas.</span>
+<form method="post" action="/estudios/@Shell.Study!.Id/olas/@Format.Wave(Shell.Wave!)/carga/releer" asp-antiforgery="true" data-ocupado="Leyendo los casos…"><button class="btn sec mini">Volver a leer el archivo</button></form></div>
+}

@@ -214,6 +214,14 @@ public sealed class SqlStorage(IDbContextFactory<PlatformDb> factory, string roo
         catch { DeleteOriginal(study, id); throw; }
     }
 
+    /// <summary>El original guardado, en el mismo orden en que se recibió: el MDD antes que el DDF.</summary>
+    public IReadOnlyList<OriginalFile> Originals(string study, string file)
+    {
+        var folder = new DirectoryInfo(Path.Combine(root, "studies", study, "files", file));
+        OriginalFile[] found = folder.Exists ? [.. folder.GetFiles("original.*").Select(f => new OriginalFile(f.Name, f.OpenRead)).OrderByDescending(f => f.Extension, StringComparer.Ordinal)] : [];
+        return found.Length > 0 ? found : throw new EngineDataException("El archivo original ya no está en la carpeta de datos. Cárguelo otra vez.");
+    }
+
     /// <summary>Solo para un archivo que no llegó a formar parte del estudio.</summary>
     public void DeleteOriginal(string study, string file)
     {

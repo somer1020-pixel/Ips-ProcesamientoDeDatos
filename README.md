@@ -112,6 +112,7 @@ La aplicación lee los dos archivos directamente; no necesita Dimensions ni lice
 
 - Cada iteración de una grilla o loop es una variable: `P4[{espera}].nota`.
 - Cada categoría de una pregunta múltiple es una variable No/Sí: `P6{cuenta}`.
+- Si una versión nueva lee mejor los archivos, Mapeo y Carga muestran «Volver a leer el archivo». Usa el original guardado: no hay que subirlo otra vez.
 - El código de una categoría sale del número escrito en su etiqueta, su nombre, su propiedad de valor o su factor. Se reconocen formas como `10`, `10.- Muy probable`, `Nota 10`, `Diez_10` o `Diez`, si juntas forman una escala seguida. Una opción sin número entre las notas queda con un código especial por confirmar. Si no hay números, la variable queda como texto. Revise las escalas en Mapeo.
 - No hay tope de 2000 columnas por tabla. Una tabla más ancha se lee con `engine/readers/dimensions/database.py`, porque el SQLite de Python no la abre.
 - Las entrevistas incompletas o de prueba entran al cálculo, con una advertencia en Carga y validación.

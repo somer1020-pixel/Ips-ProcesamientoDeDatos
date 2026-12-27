@@ -25,6 +25,11 @@ public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
     public bool KeepFirst { get; init; }
     public int Blocking { get; init; }
     public int Duplicates { get; init; }
+
+    /// <summary>Igual que READER en el motor. Una ola leída con uno anterior se puede volver a leer sin subir el archivo.</summary>
+    public const int CurrentReader = 2;
+    public int Reader { get; init; }
+    [JsonIgnore] public bool Outdated => Reader < CurrentReader;
 }
 
 public sealed record ResolutionChoice(Resolution Value, string User);
