@@ -243,3 +243,35 @@ def test_codigo_de_cada_categoria():
     assert numbering(make(("malo", "Malo", "1"), ("bueno", "Bueno", "5"), ("dk", "No lo sé", None))) == {"malo": 1, "bueno": 5, "dk": 99}
     assert numbering(make(("n", "Norte", None), ("s", "Sur", None))) is None
     assert numbering(make(("n", "Norte", "1"), ("s", "Sur", "1"))) is None
+
+
+WORDS = "Cero Uno Dos Tres Cuatro Cinco Seis Siete Ocho Nueve Diez".split()
+
+
+@pytest.mark.parametrize("write", [
+    lambda i: (f"_{i + 1}", f"{i}.- Con toda seguridad" if i in (0, 10) else f"{i}.-"),
+    lambda i: (f"Diez_{i}", "Con toda seguridad" if i else "De ninguna manera"),
+    lambda i: (f"_{i}_nota", f"Opción {chr(65 + i)}"),
+    lambda i: (f"cat{chr(65 + i)}", f"Nota {i}"),
+    lambda i: (WORDS[i], WORDS[i]),
+    lambda i: (f"c{chr(65 + i)}", f"{WORDS[i]} (con toda seguridad)"),
+    lambda i: (f"lsDiez1_{i}", f"({i}) texto"),
+])
+def test_formas_de_escribir_una_escala_de_0_a_10(write):
+    items = [write(i) for i in range(11)]
+    categories = [Category(n, label, None, None, None) for n, label in items]
+    assert numbering(categories) == {n: i for i, (n, _) in enumerate(items)}
+    # Una opción sin número no impide leer las notas: queda aparte, por confirmar.
+    assert numbering([*categories, Category("Rechaza", "Rechaza responder", None, None, None)]) == {n: i for i, (n, _) in enumerate(items)} | {"Rechaza": 99}
+
+
+def test_un_tramo_o_una_lista_no_se_convierte_en_nota():
+    for items in (["18 a 24", "25 a 34", "35 a 44"], ["Entre 1 y 3", "Entre 4 y 6", "Entre 7 y 9"], ["Norte", "Centro", "Sur"], ["Local 12", "Local 45", "Local 78"]):
+        assert numbering([Category(f"c{chr(65 + i)}", label, None, None, None) for i, label in enumerate(items)]) is None
+
+
+def test_el_rechazo_dice_como_estan_escritas_las_categorias(api, tmp_path):
+    read = load(api, tmp_path, "uno").json()
+    variables = [v | dict(concept="cex.ces", low=0, high=10) if v["name"] == "Clasificacion.D1" else v for v in approved(read)]
+    r = api.post(f"/real/{STUDY}/versions", json=dict(waves=[dict(wave="202610", file=A)], variables=variables, changes=[]))
+    assert r.status_code == 422 and "Hombre = «Hombre»" in r.text

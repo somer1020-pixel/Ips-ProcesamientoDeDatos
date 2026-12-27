@@ -164,6 +164,13 @@ public sealed partial class RealTests : IAsyncLifetime
         Assert.Contains("63,2%", dashboard);
         Assert.Contains("22,2", dashboard);
         Assert.Contains("Correspondencia MDD y DDF", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
+
+        // Volver a leer el mismo archivo propone la escala que antes no se reconocía y conserva lo aprobado.
+        await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Mapping = [.. x.Mapping.Select(m => m.Name == "P2" ? m with { Concept = null, Scale = null, Status = MappingStatus.Unmapped } : m)], TestContext.Current.CancellationToken);
+        Assert.Contains("Ola 2026-10 reemplazada", await Upload(admin, id, "2026-10", mdd, replace: true, second: ddf));
+        var mapping = store.State(Study()).Mapping.ToDictionary(m => m.Name);
+        Assert.Equal(("cex.nps", "0 a 10", MappingStatus.Suggested), (mapping["P2"].Concept, mapping["P2"].Scale, mapping["P2"].Status));
+        Assert.Equal(("cex.satisfaction_overall", MappingStatus.Approved), (mapping["P1"].Concept, mapping["P1"].Status));
     }
 
     [Fact]

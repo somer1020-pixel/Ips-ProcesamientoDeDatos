@@ -107,7 +107,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         var (file, sha, size) = await storage.SaveOriginal(study.Id, files, ct);
         try
         {
-            if (store.State(study).Files.FirstOrDefault(f => f.Upload.Sha256 == sha) is { } same)
+            if (store.State(study).Files.FirstOrDefault(f => f.Upload.Sha256 == sha && f.Wave != wave) is { } same)
                 throw new EngineDataException($"Este archivo ya está cargado en la ola {Format.Wave(same.Wave)}: su huella es idéntica.");
             var read = await engine.Import(study.Id, file, ct);
             var info = new UploadInfo(fileName.Length > 260 ? fileName[^260..] : fileName, size, sha, DateTimeOffset.Now, user.Name, "");
@@ -139,6 +139,13 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
             List<ValueOption> options = [.. v.Options.Select(o => new ValueOption(o[0], o[1]))];
             if (known.TryGetValue(v.Name, out var old))
             {
+                // Al releer el archivo aparece una escala que antes no se reconocía: se propone de nuevo, salvo lo que ya se decidió.
+                if (old is { Status: MappingStatus.Unmapped, Scale: null } && v.Low is not null && !v.Personal)
+                {
+                    var again = v.Concept is not null && used.Add(v.Concept == "cex.attribute" ? v.Name : v.Concept) ? v.Concept : null;
+                    old = old with { Scale = $"{v.Low} a {v.High}", Special = string.Join(", ", v.Suspects), Battery = v.Battery, Concept = again, Confidence = again is null ? 0 : v.Confidence, Status = again is null ? MappingStatus.Unmapped : MappingStatus.Suggested, Alias = v.Alias };
+                    s.Mapping[s.Mapping.FindIndex(m => m.Name == v.Name)] = old;
+                }
                 s.Mapping[s.Mapping.IndexOf(old)] = old with { Label = v.Label, Options = options, Personal = v.Personal || old.Personal, Empty = v.Empty && old.Empty };
                 continue;
             }

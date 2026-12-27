@@ -244,7 +244,11 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
     for v in definition.variables:
         kinds = {s.meta[v.name]["kind"] for s in sources if s.has(v.name)}
         if v.concept in SCALES | {"core.weight"} and kinds - {"num"}:
-            raise ValueError(f"{v.name}: es una variable de texto y ese concepto necesita números.")
+            options = next((s.meta[v.name]["options"] for s in sources if s.has(v.name) and s.meta[v.name]["options"]), [])
+            if not options:
+                raise ValueError(f"{v.name}: es una variable de texto y ese concepto necesita números.")
+            examples = "; ".join(f"{name} = «{label[:40]}»" for name, label in options[:3])
+            raise ValueError(f"{v.name}: tiene categorías, pero no se reconoce qué nota es cada una. Así están escritas: {examples}.")
         if v.concept in COLUMNS and v.concept not in SCALES and kinds and not _merge_options(sources, v.name):
             raise ValueError(f"{v.name}: tiene más de {reader.MAX_OPTIONS} valores distintos. Use una variable con categorías o tramos.")
 

@@ -23,6 +23,7 @@ from typing import Any
 
 import polars as pl
 
+from ...core.mapping import normalize
 from ..spss.reader import describe, save, special
 from .database import DAMAGED, Database, open_database
 
@@ -204,25 +205,81 @@ def _label_numbers(valid: list[Category]) -> list[int | None]:
     return [int(m[1]) if m and 2 * alone >= len(valid) else None for m in found]
 
 
-def numbering(categories: list[Category]) -> dict[str, int] | None:
-    """Nombre → código. Usa el número escrito en la etiqueta, el nombre, la propiedad de valor o el factor, en ese orden.
+WORDS = {w: i for words in ("cero uno dos tres cuatro cinco seis siete ocho nueve diez", "zero one two three four five six seven eight nine ten") for i, w in enumerate(words.split())}
 
-    Si ninguno sirve para todas no hay código: la variable queda como texto, con el nombre de cada categoría.
+
+def _only(text: str) -> int | None:
+    found = re.findall(r"\d+", text)
+    return int(found[0]) if len(found) == 1 else None
+
+
+def _first(text: str) -> int | None:
+    m = re.match(r"\W{0,3}(\d+)", text)
+    return int(m[1]) if m else None
+
+
+def _word(text: str) -> int | None:
+    found = [WORDS[w] for w in normalize(text).split() if w in WORDS]
+    return found[0] if len(found) == 1 else None
+
+
+def _strict_name(name: str) -> int | None:
+    m = re.fullmatch(r"[A-Za-z_]{0,3}?(\d{1,6})", name)
+    return int(m[1]) if m else None
+
+
+def _last(name: str) -> int | None:
+    m = re.search(r"(\d+)$", name)
+    return int(m[1]) if m else None
+
+
+def _distinct(codes: list[int | None]) -> bool:
+    return None not in codes and len(set(codes)) == len(codes)
+
+
+def _scale(codes: list[int | None], gaps: int = 0) -> bool:
+    """Notas seguidas, como 0 a 10. Descarta tramos como «18 a 24». `gaps`: opciones sin número que se toleran."""
+    found = [c for c in codes if c is not None]
+    return len(found) >= 3 and len(set(found)) == len(found) == max(found) - min(found) + 1 and len(codes) - len(found) <= gaps
+
+
+def _codes(valid: list[Category]) -> list[int | None] | None:
+    labels, names = [c.label for c in valid], [c.name for c in valid]
+    loose = [[f(x) for x in texts] for texts, f in ((labels, _first), (labels, _only), (labels, _word), (names, _only), (names, _last), (names, _word))]
+    strict = [_strict_name(n) for n in names]
+    if _distinct(numbers := _label_numbers(valid)):
+        return numbers
+    # Una escala escrita en las etiquetas manda sobre el orden que lleven los nombres (_1 = «0.- Nada probable»).
+    for codes in loose[:3]:
+        if _scale(codes):
+            return codes
+    if _distinct(strict):
+        return strict
+    for codes in loose[3:]:
+        if _scale(codes):
+            return codes
+    for texts in ([c.native for c in valid], [c.factor for c in valid]):
+        if _distinct(codes := [_whole(t) for t in texts]):
+            return codes
+    # «Rechaza responder» entre las notas: queda fuera de la escala, como código especial por confirmar.
+    return next((codes for codes in (*loose[:3], strict, *loose[3:]) if _scale(codes, gaps=min(3, (len(valid) - 1) // 2))), None)
+
+
+def numbering(categories: list[Category]) -> dict[str, int] | None:
+    """Nombre → código. Usa el número escrito en la etiqueta, el nombre, la propiedad de valor o el factor.
+
+    Si ninguno sirve no hay código: la variable queda como texto, con el nombre de cada categoría.
     """
     valid = [c for c in categories if not state_of(c)]
-    if not valid:
+    codes = _codes(valid) if valid else None
+    if codes is None:
         return None
-    by_name = [re.fullmatch(r"[A-Za-z_]{0,3}?(\d{1,6})", c.name) for c in valid]
-    for codes in (_label_numbers(valid), [int(m[1]) if m else None for m in by_name], [_whole(c.native) for c in valid], [_whole(c.factor) for c in valid]):
-        if None not in codes and len(set(codes)) == len(valid):
-            out = {c.name: n for c, n in zip(valid, codes) if n is not None}
-            free = iter(n for n in range(99, -10_000, -1) if n not in out.values())
-            for c in categories:
-                if c.name not in out:
-                    m = re.fullmatch(r"[A-Za-z_]{0,3}?(\d{1,6})", c.name)
-                    out[c.name] = int(m[1]) if m and int(m[1]) not in out.values() else next(n for n in free if n not in out.values())
-            return out
-    return None
+    out = {c.name: n for c, n in zip(valid, codes) if n is not None}
+    for c in categories:
+        if c.name not in out:
+            own = _strict_name(c.name) if state_of(c) else None
+            out[c.name] = own if own is not None and own not in out.values() else next(n for n in range(99, -10_000, -1) if n not in out.values())
+    return out
 
 
 def _number(value: Any, name: str) -> float | None:
