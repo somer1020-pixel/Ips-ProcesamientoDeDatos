@@ -34,7 +34,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : throw new EngineDataException($"{m.Name}: escriba los códigos especiales separados por coma, por ejemplo 98, 99."))];
 
     private static StudyDefinition Definition(StudyState s) => new(
-        [.. s.Files.Select(f => new DefinitionWave(f.Wave, f.FileId, f.KeepFirst))],
+        [.. s.Files.Select(f => new DefinitionWave(f.Wave, f.FileId, f.KeepFirst, f.Select))],
         [.. s.Mapping.Where(m => !m.Personal && !m.Empty && m.Status is MappingStatus.Approved or MappingStatus.Unmapped && !m.Personal).Select(m =>
         {
             var scale = ParseRange(m.Scale, $"{m.Name}, escala");
@@ -129,6 +129,43 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         }
     }
 
+    /// <summary>El peso y los cambios de una ola dejan de valer cuando cambian sus casos o sus categorías.</summary>
+    private static void Forget(StudyState s, HashSet<string> waves)
+    {
+        foreach (var w in waves) s.Weights.Remove(w);
+        s.AppliedChanges = [.. s.AppliedChanges.Where(c => !waves.Contains(c.Wave))];
+    }
+
+    /// <summary>
+    /// Reparte en olas los casos de un archivo que acumula varias. El archivo se guarda una sola vez y cada ola usa sus casos.
+    /// Volver a separarlo sustituye la separación anterior. Las olas que vienen de otros archivos se conservan, salvo que se pida reemplazarlas.
+    /// </summary>
+    public async Task<string> Split(Study study, string wave, string variable, bool date, IReadOnlyDictionary<string, List<string>> months, bool replace, UserAccount user, CancellationToken ct)
+    {
+        List<WaveFile> made = [];
+        var kept = 0;
+        await Change(study, s =>
+        {
+            var source = s.File(wave) ?? throw new EngineDataException("La ola ya no existe.");
+            var own = s.Files.Where(f => f.FileId == source.FileId).ToList();
+            var others = s.Files.Except(own).ToList();
+            var wanted = months.Where(m => replace || others.All(f => f.Wave != m.Key)).ToList();
+            kept = months.Count - wanted.Count;
+            if (wanted.Count == 0) throw new EngineDataException("Todas esas olas ya existen con otro archivo. Marque «Reemplazar» si quiere cambiarlas.");
+            made = [.. wanted.Select(m => source with { Wave = m.Key, Select = new WaveSelection(variable, date, m.Value) })];
+            var now = made.Select(f => f.Wave).ToHashSet();
+            var gone = own.Select(f => f.Wave).Where(w => !now.Contains(w) && others.All(f => f.Wave != w)).ToList();
+            if (gone.FirstOrDefault(w => store.PublicationsOf(study.Id).Any(p => p.Wave == w)) is { } published)
+                throw new EngineDataException($"La ola {Format.Wave(published)} está publicada y con esta separación desaparece. Despublíquela antes.");
+            Forget(s, [.. now, .. gone]);
+            foreach (var w in gone) s.Coding.Remove(w);
+            s.Files = [.. others.Where(f => !now.Contains(f.Wave)), .. made];
+        }, ct);
+        var cases = store.FindStudy(user, study.Id)!.Waves.Where(w => made.Any(f => f.Wave == w.Wave)).Sum(w => w.Cases);
+        store.Log(user.Name, $"Separó en {made.Count} olas el archivo {made[0].Upload.FileName} de {study.Name}, por {variable}");
+        return $"Archivo separado en {made.Count} {(made.Count == 1 ? "ola" : "olas")}: {Format.Integer(cases)} casos.{(kept > 0 ? $" {(kept == 1 ? "Una ola que ya existía se conservó" : $"{kept} olas que ya existían se conservaron")} sin cambios." : "")}";
+    }
+
     /// <summary>
     /// Lee otra vez los originales de las olas leídas con una versión anterior del lector. Cada lectura va a una copia nueva:
     /// las versiones ya calculadas no cambian, y si algo falla el estudio queda como estaba.
@@ -139,7 +176,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         var copies = new List<string>();
         try
         {
-            foreach (var f in store.State(study).Files.Where(f => f.Outdated))
+            foreach (var f in store.State(study).Files.Where(f => f.Outdated).DistinctBy(f => f.FileId))
             {
                 var (file, sha, _) = await storage.SaveOriginal(study.Id, storage.Originals(study.Id, f.FileId), ct);
                 copies.Add(file);
@@ -149,15 +186,14 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
             if (done.Count == 0) return "Todas las olas ya usan la lectura actual.";
             await Change(study, s =>
             {
-                foreach (var f in s.Files.Where(f => done.ContainsKey(f.FileId)).ToList())
+                foreach (var (old, (file, read)) in done)
                 {
-                    var (file, read) = done[f.FileId];
                     // Un peso o un cambio entre olas se refiere a categorías: solo sigue valiendo si se leen igual.
                     var options = s.Mapping.ToDictionary(m => m.Name, m => m.Options);
-                    var same = read.Variables.All(v => options.TryGetValue(v.Name, out var old) && old.SequenceEqual(v.Options.Select(o => new ValueOption(o[0], o[1]))));
-                    if (!same) { s.Weights.Remove(f.Wave); s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != f.Wave)]; }
+                    var same = read.Variables.All(v => options.TryGetValue(v.Name, out var known) && known.SequenceEqual(v.Options.Select(o => new ValueOption(o[0], o[1]))));
+                    if (!same) Forget(s, [.. s.Files.Where(f => f.FileId == old).Select(f => f.Wave)]);
                     s.Concepts = read.Concepts;
-                    s.Files[s.Files.IndexOf(f)] = f with { FileId = file, Reader = read.Reader };
+                    s.Files = [.. s.Files.Select(f => f.FileId == old ? f with { FileId = file, Reader = read.Reader } : f)];
                     Merge(s, read);
                 }
             }, ct);

@@ -39,7 +39,12 @@ public record ImportedVariable(string Name, string Label, string Alias, string? 
 public record ImportedFile(int Cases, Dictionary<string, string> Concepts, List<ImportedVariable> Variables, int Reader = 0);
 public record VersionWave(string Wave, int Cases, double Effective, List<string> Duplicates, int Blocking);
 public record StudyVersion(string Key, List<string> Problems, bool HasWeight, bool HasText, List<VersionWave> Waves);
-public record DefinitionWave(string Wave, string File, bool KeepFirst);
+/// <summary>Los casos del archivo que forman una ola. En una fecha, los valores son meses «2026-11».</summary>
+public record WaveSelection(string Variable, bool Date, List<string> Values);
+public record DefinitionWave(string Wave, string File, bool KeepFirst, WaveSelection? Select);
+public record SplitVariable(string Name, string Label, bool Suggested);
+public record SplitGroup(string Value, string Label, int Cases, string? First, string? Last, string? Wave, bool Guessed);
+public record SplitPreview(int Cases, List<SplitVariable> ByValue, List<SplitVariable> ByDate, string? Variable, bool Date, List<SplitGroup> Groups, int Without, string? Clock = null);
 public record DefinitionVariable(string Name, string Alias, string? Concept, int? Low, int? High, bool Reverse, int[]? Top, int[]? Bottom, double[] Missing);
 public record DefinitionChange(string Wave, string Kind, List<string> Names, string Resolution);
 public record StudyDefinition(List<DefinitionWave> Waves, List<DefinitionVariable> Variables, List<DefinitionChange> Changes);

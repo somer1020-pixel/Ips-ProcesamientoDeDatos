@@ -91,7 +91,7 @@ public sealed class SqlStorage(IDbContextFactory<PlatformDb> factory, string roo
         db.Entry(row).Property(x => x.StateJson).IsModified = true;
         db.Entry(row).Property(x => x.DatasetKey).IsModified = true;
         var known = db.SourceFiles.Where(f => f.StudyId == s.Id).Select(f => f.Id).ToHashSet();
-        db.SourceFiles.AddRange(state.Files.Where(f => !known.Contains(f.FileId)).Select(f => new SourceFileRow
+        db.SourceFiles.AddRange(state.Files.Where(f => !known.Contains(f.FileId)).DistinctBy(f => f.FileId).Select(f => new SourceFileRow
         {
             Id = f.FileId, ClientId = s.ClientId, StudyId = s.Id, Period = f.Wave, FileName = f.Upload.FileName, Size = f.Upload.Size, Sha256 = f.Upload.Sha256, UploadedAt = f.Upload.At, UploadedBy = f.Upload.User,
         }));

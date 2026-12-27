@@ -8,6 +8,8 @@
   <div class="campo" style="max-width: 220px"><label for="mes">Mes de la ola</label><input id="mes" name="mes" class="inp" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" value="@Model" required></div>
   <div class="campo"><label for="archivo">Archivo SPSS, o par MDD y DDF</label><input id="archivo" name="archivo" class="inp" type="file" accept=".sav,.zsav,.mdd,.ddf,.dzf" multiple required aria-describedby="archivo-ayuda"><p id="archivo-ayuda" class="cap">Para Dimensions, elija los dos archivos a la vez: mantenga Ctrl y haga clic en cada uno.</p></div>
   @if (study.Waves.Any(w => Format.Wave(w.Wave) == Model)) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar la ola @Model. El archivo anterior se conserva.</span></label> }
+  <label class="chk"><input type="checkbox" name="separar" value="true" aria-describedby="separar-ayuda"><span>El archivo junta varias olas y quiero separarlas</span></label>
+  <p id="separar-ayuda" class="cap">Escriba arriba el mes de la ola más reciente. Después de leer el archivo podrá elegir la variable o la fecha que define cada ola.</p>
   <div class="fila"><button class="btn">Cargar ola</button><a class="btn sec" href="/estudios">Cancelar</a></div>
 </form></div>
 <div class="pila3 c1"><section class="card pila3"><h2>Antes de cargar</h2>

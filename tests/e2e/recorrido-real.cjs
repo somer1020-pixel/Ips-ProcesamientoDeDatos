@@ -169,7 +169,23 @@ function totp(key) {
   await page.click('summary:has-text("Ver las 8")'); assert.ok(await page.locator('li:has-text("RESERVA8")').isVisible(), 'lista completa de variables vacías'); await check('29b-variables-vacias');
   await visit(`${dimensions}/cex`, '30-dimensions-dashboard');
   assert.ok((await page.innerText('main')).includes('63,2%'), 'mismo Top 2 Box que en SPSS');
+
+  // Un archivo que acumula tres olas: por fecha y por variable.
+  await page.goto(base + '/estudios');
+  await page.click('button:has-text("Nuevo estudio")'); await page.fill('dialog[open] input[name=nombre]', 'Estudio acumulado');
+  await page.click('dialog[open] .btn:has-text("Crear estudio")'); await page.waitForURL(/nueva-ola/);
+  const many = `/estudios/${page.url().match(/estudios\/([0-9a-f]+)/)[1]}`;
+  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', `${files}/acumulado.sav`); await page.check('text=El archivo junta varias olas'); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/separar/);
+  await check('31-separar-por-variable');
+  await page.click('button:has-text("Por una fecha")'); await page.waitForSelector('text=Mes de la fecha'); await page.selectOption('#variable', 'VISITA'); await page.waitForURL(/variable=VISITA/); await check('32-separar-por-fecha');
+  await page.click('button:has-text("Por una variable")'); await page.waitForSelector('text=septiembre 2026');
+  await page.click('form.card button:has-text("Separar en olas")'); await page.waitForSelector('text=separado en 3 olas: 899 casos'); await check('33-ola-separada');
+  await approveRest(`${many}/olas/2026-10`);
+  await visit(`${many}/cex`, '34-dashboard-separado');
+  assert.ok((await page.innerText('main')).includes('63,2%'), 'Top 2 Box de octubre');
+  await visit(`${many}/cex?ola=2026-08`, '35-dashboard-sin-pregunta');
   await page.setViewportSize({ width: 390, height: 844 });
+  await visit(`${many}/olas/2026-10/separar`, '36-movil-separar');
   for (const [url, name] of [[`${two}/mapeo?variable=P1`, '21-movil-mapeo'], [`/estudios/${study}/cex`, '22-movil-dashboard'], [`/estudios/${study}/nueva-ola`, '23-movil-nueva-ola'], [`${two}/ponderacion`, '24-movil-peso']]) await visit(url, name);
   await browser.close();
   if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

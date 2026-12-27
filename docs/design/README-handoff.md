@@ -446,6 +446,7 @@ Con casos reales:
 - No hay filtro global por `ClientId` en EF Core: el acceso se resuelve en `PlatformStore`, y ningún controlador usa la base directamente.
 - La cola de trabajos sigue en memoria. Hangfire queda pendiente.
 - Solo se crean estudios CEX.
+- Un archivo acumulado se separa en olas por una variable o por el mes de una fecha, con vista previa editable. Cada ola guarda qué casos usa, no una copia.
 - Una ola leída con una versión anterior del lector se avisa en Carga y en Mapeo, y se vuelve a leer desde el original guardado.
 - «Equivalente» y «Recodificar» no se ofrecen cuando cambia una escala: falta una fórmula de conversión.
 - Un corte escrito a mano obliga a confirmar la regla de otras escalas antes de publicar.

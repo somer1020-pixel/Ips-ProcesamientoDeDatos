@@ -87,6 +87,11 @@ def import_file(study: str, file: str) -> dict[str, Any]:
     return real.import_file(study, file)
 
 
+@app.get("/real/{study}/files/{file}/split")
+def split_preview(study: str, file: str, variable: str | None = None, date: bool = False) -> dict[str, Any]:
+    return real.split_preview(study, file, variable, date)
+
+
 @app.delete("/real/{study}/files/{file}")
 def delete_file(study: str, file: str) -> dict[str, str]:
     real.delete_file(study, file)

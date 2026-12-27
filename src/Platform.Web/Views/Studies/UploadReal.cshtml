@@ -7,8 +7,12 @@
     var labels = Model.State.Mapping.ToDictionary(m => m.Name, m => m.Label);
 }
 <div class="entre"><div class="pila gap4"><h1>Carga y validación</h1><p class="sub">Ola @wave. El archivo original se guarda sin cambios.</p></div>
-<div class="fila"><a class="btn sec" href="/estudios/@study.Id/nueva-ola?ola=@wave">Reemplazar ola</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola">Cargar otra ola</a><a class="btn" href="@root/mapeo">@(pending > 0 ? "Continuar al mapeo" : "Ver mapeo")</a></div></div>
+<div class="fila"><a class="btn sec" href="@root/separar">Separar en olas</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola?ola=@wave">Reemplazar ola</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola">Cargar otra ola</a><a class="btn" href="@root/mapeo">@(pending > 0 ? "Continuar al mapeo" : "Ver mapeo")</a></div></div>
 <partial name="~/Views/Studies/_Reread.cshtml" model="Model.State" />
+@if (Model.File.Select is null && r.Checks.Any(c => c is { Name: "Fechas fuera de la ola", Severity: "warning" }))
+{
+<div class="aviso warning"><strong>Este archivo tiene encuestas de otros meses, y todas se calculan como la ola @wave.</strong><span>Si junta varias olas, puede separarlas por una variable, como la que indica la ola, o por una fecha.</span><a class="btn sec mini" href="@root/separar">Separar en olas</a></div>
+}
 <div class="cols">
 <div class="pila3 c1">
 <section class="card pila3"><h2>Archivo de origen</h2><div class="pila">
@@ -17,6 +21,7 @@
   <div class="entre corte8"><span class="muted">Huella SHA-256</span><span class="mono" title="@u.Sha256">@(u.Sha256[..4])…@(u.Sha256[^4..])</span></div>
   <div class="entre corte8"><span class="muted">Cargado</span><span>@Format.DateTime(u.At)</span></div>
   <div class="entre corte8"><span class="muted">Usuario</span><span>@u.User</span></div>
+  @if (Model.File.Select is { } by) { <div class="entre corte8"><span class="muted">Casos de esta ola</span><span><span class="mono">@by.Variable</span>: @string.Join(", ", by.Values)</span></div> }
   <div class="entre corte8"><span class="muted">Versión de datos</span><span class="mono">v@(Model.State.DataVersion)</span></div>
 </div>
 <form method="post" action="@root/carga/quitar" asp-antiforgery="true" data-confirm="La ola @wave dejará de formar parte del estudio, junto con su peso y su codificación. ¿Quitarla?"><button class="btn peligro mini">Quitar ola</button></form></section>

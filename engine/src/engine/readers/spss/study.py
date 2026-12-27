@@ -21,7 +21,7 @@ from ...core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ...core.study import SCALE7, SCALE_NPS, Attribute, Cut, Dataset, Variable
 from ...core.waves import compare_questionnaires
 from ..dimensions import reader as dimensions
-from . import reader
+from . import reader, split
 from .suggest import COLUMNS, CONCEPTS, MAX_ATTRIBUTES, SCALES, suggest
 
 KEY = re.compile(r"r([0-9a-f]{16})\.([0-9a-f]{16})")
@@ -37,6 +37,8 @@ class WaveFile(BaseModel):
     wave: str
     file: str
     keep_first: bool = False
+    select: split.Selection | None = None
+    """Solo si el archivo acumula varias olas: qué casos son de esta."""
 
 
 class MappedVariable(BaseModel):
@@ -113,6 +115,14 @@ def _structure(study: str, file: str) -> dict[str, Any]:
     return json.loads(path.read_text("utf-8"))
 
 
+def _cases(study: str, file: str) -> pl.DataFrame:
+    return pl.read_parquet(file_folder(study, file) / "responses.parquet")
+
+
+def split_preview(study: str, file: str, variable: str | None, date: bool) -> dict[str, Any]:
+    return split.preview(_cases(study, file), _structure(study, file)["variables"], variable, date)
+
+
 def _meta(study: str, file: str) -> dict[str, dict[str, Any]]:
     return {v["name"]: v for v in _structure(study, file)["variables"]}
 
@@ -120,11 +130,20 @@ def _meta(study: str, file: str) -> dict[str, dict[str, Any]]:
 class Source:
     """Una ola del archivo, con los cambios entre olas ya aplicados."""
 
-    def __init__(self, study: str, item: WaveFile, definition: Definition):
+    def __init__(self, study: str, item: WaveFile, definition: Definition, loaded: dict[str, pl.DataFrame] | None = None):
         self.wave, self.item = item.wave, item
         self.meta = dict(_meta(study, item.file))
-        self.df = pl.read_parquet(file_folder(study, item.file) / "responses.parquet")
+        loaded = {} if loaded is None else loaded
+        if item.file not in loaded:
+            loaded[item.file] = _cases(study, item.file)
+        self.df = loaded[item.file]
         self.notes: list[list[str]] = _structure(study, item.file).get("notes", [])
+        if item.select is not None:
+            self.df = split.select(self.df, item.select)
+            if not self.df.height:
+                raise ValueError(f"La ola {item.wave[:4]}-{item.wave[4:]} queda sin casos con esa separación.")
+            self.meta = {n: v if v["personal"] else {**v, "empty": self.df[n].null_count() == self.df.height} for n, v in self.meta.items()}
+            self.notes = [[name, result if severity == "ok" else f"{result}. Cuenta el archivo completo, no solo esta ola", severity] for name, result, severity in self.notes]
         self.hidden: set[str] = set()
         self.recodes: dict[str, dict[str, str]] = {}
         for c in sorted(definition.changes, key=lambda c: c.wave):
@@ -226,7 +245,8 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
     for c in definition.changes:
         if c.kind == "scale_changed" and c.resolution in ("Equivalent", "Recode"):
             raise ValueError(f"{c.names[0]}: no se pueden unir dos escalas distintas sin una fórmula de conversión. Elija «Nueva» o «Discontinuada».")
-    sources = [Source(study, w, definition) for w in items]
+    loaded: dict[str, pl.DataFrame] = {}
+    sources = [Source(study, w, definition, loaded) for w in items]
     single: dict[str, MappedVariable] = {}
     attributes: list[MappedVariable] = []
     own: list[MappedVariable] = []
@@ -460,7 +480,7 @@ def changes(key: str) -> list[dict[str, Any]]:
     applied = {(c.wave, c.kind, tuple(c.names)) for c in definition.changes}
 
     def questions(item: WaveFile) -> dict[str, Any]:
-        earlier = WaveFile(wave=item.wave, file=item.file)
+        earlier = WaveFile(wave=item.wave, file=item.file, select=item.select)
         s = Source(study, earlier, definition.model_copy(update={"changes": [c for c in definition.changes if c.kind == "renamed" and c.wave < items[-1].wave]}))
         return {n: {"text": v["label"], "options": dict(v["options"]) if v.get("labeled") else {}, **({"scale": f"{v['low']} a {v['high']}"} if v["low"] is not None else {})}
                 for n, v in s.meta.items() if not v["personal"]}

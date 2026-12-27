@@ -29,6 +29,8 @@ public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
     /// <summary>Igual que READER en el motor. Una ola leída con uno anterior se puede volver a leer sin subir el archivo.</summary>
     public const int CurrentReader = 2;
     public int Reader { get; init; }
+    /// <summary>Si el archivo acumula varias olas, qué casos son de esta. Sin valor, usa el archivo completo.</summary>
+    public WaveSelection? Select { get; init; }
     [JsonIgnore] public bool Outdated => Reader < CurrentReader;
 }
 

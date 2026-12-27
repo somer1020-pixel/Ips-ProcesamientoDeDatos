@@ -206,6 +206,63 @@ public sealed partial class RealTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_archivo_con_varias_olas_se_separa_por_una_variable_o_por_una_fecha()
+    {
+        Assert.SkipWhen(Server is null, "Defina PDD_SQL con la conexión a un SQL Server de pruebas.");
+        var ct = TestContext.Current.CancellationToken;
+        var files = Path.Combine(_root, "origen");
+        using (var p = System.Diagnostics.Process.Start(Engine.Python, [Path.Combine(Engine.Root, "tests/fixtures/crear_sav.py"), files])) { await p.WaitForExitAsync(ct); Assert.Equal(0, p.ExitCode); }
+        await using var app = new RealApp(Connection, _root);
+        await app.WaitEngine();
+        Assert.Null(await app.Services.GetRequiredService<AccountDirectory>().CreateFirst(Admin, "Persona de Prueba", Password));
+        var (admin, _) = await Enroll(app, Admin, Password);
+        var store = app.Services.GetRequiredService<PlatformStore>();
+        await Send(admin, "/administracion", "/administracion/clientes", new() { ["nombre"] = "Cliente inventado" });
+        await Send(admin, "/estudios", "/estudios", new() { ["nombre"] = "Acumulado", ["cliente"] = store.Clients[0].Id, ["modulo"] = "CEX", ["origen"] = "SPSS" });
+        var user = store.Users.Single();
+        Study Study() => store.StudiesFor(user).Single();
+        int[] Cases() => [.. Study().Waves.Select(w => w.Cases)];
+        var id = Study().Id;
+
+        // Agosto ya existe con otro archivo.
+        await Upload(admin, id, "2026-08", Path.Combine(files, "ola-2026-11.sav"));
+        await Upload(admin, id, "2026-10", Path.Combine(files, "acumulado.sav"));
+        await Send(admin, $"/estudios/{id}/olas/2026-10/mapeo", $"/estudios/{id}/olas/2026-10/mapeo/aprobar-sugeridas", []);
+        Assert.Contains("encuestas de otros meses", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
+        var page = $"/estudios/{id}/olas/2026-10/separar";
+        var html = await admin.Html(page);
+        Assert.Contains("Medición AGOSTO 2026", html);
+        Assert.Contains("1 encuesta no tiene valor en OLA", html);
+
+        Task<HttpResponseMessage> Apply(string mode, string variable, bool replace, params (string Value, string Month)[] rows) => admin.PostMany(page, page,
+            [new("modo", mode), new("variable", variable), new("reemplazar", replace ? "true" : "false"), .. rows.SelectMany(r => new KeyValuePair<string, string>[] { new("valor", r.Value), new("mes", r.Month) })]);
+        (string, string)[] all = [("Medición AGOSTO 2026", "2026-08"), ("Medición septiembre 2026", "2026-09"), ("Medición Octubre 2026", "2026-10")];
+        var file = store.State(Study()).File("202610")!.FileId;
+        Assert.True((await Apply("variable", "OLA", false, all)).IsSuccessStatusCode);
+        Assert.Equal([301, 300, 300], Cases());
+        Assert.NotEqual(file, store.State(Study()).File("202608")!.FileId);
+        Assert.Equal(["Medición septiembre 2026"], store.State(Study()).File("202609")!.Select!.Values);
+
+        // Volver a separar sustituye lo anterior; por fecha, cinco entrevistas pasan a octubre.
+        await Apply("variable", "OLA", true, all);
+        Assert.Equal([299, 300, 300], Cases());
+        await Apply("fecha", "FECHA", false, ("2026-08", ""), ("2026-09", "2026-09"), ("2026-10", "2026-10"));
+        Assert.Equal([295, 305], Cases());
+        Assert.Equal(["202609", "202610"], Study().Waves.Select(w => w.Wave));
+
+        // Un mes mal escrito o un dato personal no cambian nada.
+        await Apply("variable", "OLA", false, ("Medición Octubre 2026", "octubre"));
+        await Apply("variable", "FONO", false, ("912345000", "2026-10"));
+        Assert.Equal([295, 305], Cases());
+
+        // Releer conserva la separación y guarda una sola copia nueva.
+        await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Files = [.. x.Files.Select(f => f with { Reader = 0 })], ct);
+        await Send(admin, $"/estudios/{id}/olas/2026-10/mapeo", $"/estudios/{id}/olas/2026-10/carga/releer", []);
+        Assert.Equal([295, 305], Cases());
+        Assert.NotEqual(file, Assert.Single(store.State(Study()).Files.Select(f => f.FileId).Distinct()));
+    }
+
+    [Fact]
     public async Task Un_estudio_real_se_carga_se_calcula_y_sobrevive_a_un_reinicio()
     {
         Assert.SkipWhen(Server is null, "Defina PDD_SQL con la conexión a un SQL Server de pruebas.");

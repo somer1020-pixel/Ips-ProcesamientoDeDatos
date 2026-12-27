@@ -43,8 +43,23 @@ def wave(path: Path, month: int, zones: list[str], repeat: bool) -> None:
     pyreadstat.write_sav(pl.DataFrame(data), str(path), column_labels=LABELS, variable_value_labels=VALUES | {"D2": {i + 1.0: z for i, z in enumerate(zones)}})
 
 
+def accumulated(path: Path) -> None:
+    """Agosto, septiembre y octubre en un solo archivo. Cinco entrevistas de la ola de septiembre se hicieron en octubre, una de agosto no dice su ola
+    y en agosto no se preguntó P1."""
+    parts = [cases(m, ["Norte", "Centro"], repeat=False) for m in (8, 9, 10)]
+    data = {k: [x for p in parts for x in p[k]] for k in parts[0]}
+    data["OLA"] = [f"Medición {name} 2026" for name in ("AGOSTO", "septiembre", "Octubre") for _ in range(300)]
+    data["OLA"][299] = ""
+    data["VISITA"] = [d.strftime("%d-%m-%Y") for d in data["FECHA"]]
+    data["FECHA"][300:305] = [dt.date(2026, 10, 2)] * 5
+    data["P1"][:300] = [None] * 300
+    pyreadstat.write_sav(pl.DataFrame(data), str(path), column_labels=LABELS | dict(OLA="Ola de medición", VISITA="Fecha de la visita"),
+                         variable_value_labels=VALUES | {"D2": {1.0: "Norte", 2.0: "Centro"}})
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
     wave(folder / "ola-2026-10.sav", 10, ["Norte", "Centro"], repeat=False)
     wave(folder / "ola-2026-11.sav", 11, ["Norte", "Centro", "Sur"], repeat=True)
+    accumulated(folder / "acumulado.sav")
