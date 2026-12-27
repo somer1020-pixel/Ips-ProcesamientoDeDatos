@@ -98,6 +98,11 @@ def find_records(study: str, file: str, q: records.RecordsRequest) -> dict[str, 
     return real.find_records(study, file, q)
 
 
+@app.post("/real/{study}/files/{file}/variables")
+def describe(study: str, file: str, q: records.Scope) -> dict[str, Any]:
+    return real.describe(study, file, q)
+
+
 @app.delete("/real/{study}/files/{file}")
 def delete_file(study: str, file: str) -> dict[str, str]:
     real.delete_file(study, file)

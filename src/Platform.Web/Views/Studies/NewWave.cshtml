@@ -1,18 +1,22 @@
-@model string
+@model NewWavePage
 @inject Shell Shell
 @{ ViewData["Title"] = "Cargar una ola"; ViewData["Activo"] = "carga"; var study = Shell.Study!; }
 <div class="pila gap4"><h1>Cargar una ola</h1><p class="sub">@study.ClientName · @study.Name</p></div>
+@if (Model.Waiting.Count > 0)
+{
+<section class="card pila3"><h2>Falta elegir la ola</h2><p class="muted">Estos archivos se leyeron, pero ninguna ola suya se ha procesado.</p>
+@foreach (var f in Model.Waiting) { <div class="entre corte8"><span><span class="mono">@f.Upload.FileName</span><br><span class="cap">@f.Upload.User, @Format.DateTime(f.Upload.At)</span></span><a class="btn sec mini" href="/estudios/@study.Id/archivos/@f.FileId/olas">Elegir la ola</a></div> }
+</section>
+}
 <div class="cols">
 <div class="c2"><form method="post" action="/estudios/@study.Id/nueva-ola" enctype="multipart/form-data" asp-antiforgery="true" class="card pila3" data-ocupado="Leyendo los casos…">
   <h2>Archivo de origen</h2>
-  <div class="campo" style="max-width: 220px"><label for="mes">Mes de la ola</label><input id="mes" name="mes" class="inp" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" value="@Model" required></div>
+  <div class="campo" style="max-width: 560px"><label for="mes">Mes de la ola, si el archivo trae una sola</label><input id="mes" name="mes" class="inp" type="month" style="max-width: 220px" aria-describedby="mes-ayuda" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" value="@Model.Month"><p id="mes-ayuda" class="cap">Si el archivo trae varias olas, o quiere usar solo un rango de fechas, déjelo vacío. Después de leerlo elegirá cuál procesar.</p></div>
   <div class="campo"><label for="archivo">Archivo SPSS, o par MDD y DDF</label><input id="archivo" name="archivo" class="inp" type="file" accept=".sav,.zsav,.mdd,.ddf,.dzf" multiple required aria-describedby="archivo-ayuda"><p id="archivo-ayuda" class="cap">Para Dimensions, elija los dos archivos a la vez: mantenga Ctrl y haga clic en cada uno.</p></div>
-  @if (study.Waves.Any(w => Format.Wave(w.Wave) == Model)) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar la ola @Model. El archivo anterior se conserva.</span></label> }
-  <label class="chk"><input type="checkbox" name="separar" value="true" aria-describedby="separar-ayuda"><span>El archivo junta varias olas, o solo quiero usar un rango de fechas</span></label>
-  <p id="separar-ayuda" class="cap">Escriba arriba el mes de la ola más reciente. Después de leer el archivo podrá elegir la variable, o la fecha de inicio y de término, de cada ola.</p>
-  <div class="fila"><button class="btn">Cargar ola</button><a class="btn sec" href="/estudios">Cancelar</a></div>
+  @if (study.Waves.Any(w => Format.Wave(w.Wave) == Model.Month)) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar la ola @(Model.Month). El archivo anterior se conserva.</span></label> }
+  <div class="fila"><button class="btn">Cargar archivo</button><a class="btn sec" href="/estudios">Cancelar</a></div>
 </form></div>
 <div class="pila3 c1"><section class="card pila3"><h2>Antes de cargar</h2>
-<ul class="pila" style="padding-left: 18px"><li>Por ola, un archivo .sav o .zsav, o un .mdd con su .ddf o .dzf del mismo nombre. Hasta 200 MB en total.</li><li>El primer estudio desde MDD y DDF debe compararse con las frecuencias de Dimensions antes de publicarse.</li><li>Una variable debe identificar cada encuesta.</li><li>Nombres, teléfonos, correos y documentos se detectan y no se copian al cálculo. Revise el resultado en Mapeo.</li></ul></section>
-@if (study.Waves.Count > 0) { <section class="card pila3"><h2>Olas cargadas</h2><div class="fila">@foreach (var w in study.Waves.Reverse()) {<a class="chip" href="/estudios/@study.Id/olas/@Format.Wave(w.Wave)/carga">@Format.Wave(w.Wave)</a>}</div></section> }
+<ul class="pila" style="padding-left: 18px"><li>Un archivo .sav o .zsav, o un .mdd con su .ddf o .dzf del mismo nombre. Hasta 200 MB en total.</li><li>El primer estudio desde MDD y DDF debe compararse con las frecuencias de Dimensions antes de publicarse.</li><li>Una variable debe identificar cada encuesta.</li><li>Nombres, teléfonos, correos y documentos se detectan y no se copian al cálculo. Revise el resultado en Mapeo.</li></ul></section>
+@if (study.Waves.Count > 0) { <section class="card pila3"><h2>Histórico procesado</h2><div class="fila">@foreach (var w in study.Waves.Reverse()) {<a class="chip" href="/estudios/@study.Id/olas/@Format.Wave(w.Wave)/carga">@Format.Wave(w.Wave)</a>}</div></section> }
 </div></div>

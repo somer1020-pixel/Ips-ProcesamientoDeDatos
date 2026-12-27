@@ -1,25 +1,32 @@
 @model SplitPage
 @inject Shell Shell
 @{
-    ViewData["Title"] = "Separar en olas"; ViewData["Activo"] = "carga";
-    var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}";
+    ViewData["Title"] = "Elegir la ola"; ViewData["Activo"] = "carga";
+    var url = $"/estudios/{Shell.Study!.Id}/archivos/{Model.File.FileId}/olas"; var back = Shell.Study.LastWave is { } w && !Model.Waiting ? $"/estudios/{Shell.Study.Id}/olas/{Format.Wave(Model.File.Wave)}/carga" : $"/estudios/{Shell.Study.Id}/nueva-ola";
     var p = Model.Preview; var mode = p.Date ? "fecha" : "variable"; var offered = p.Date ? p.ByDate : p.ByValue;
     string Short(string s) => s.Length > 70 ? s[..70] + "…" : s;
     async Task Options(IEnumerable<SplitVariable> list) { foreach (var v in list) { <option value="@v.Name" selected="@(v.Name == p.Variable)">@v.Name@(v.Label != v.Name ? $" · {Short(v.Label)}" : "")</option> } }
-    var existing = p.Groups.Where(g => g.Wave is not null && Model.Others.Contains(g.Wave)).Select(g => g.Wave!).Distinct().Order().ToList();
+    void Row(int i, string? wave, string name)
+    {
+        <td><label class="chk"><input type="checkbox" name="procesar" value="@i" checked="@Model.Marked.Contains(i)" aria-label="Procesar @name"></label></td>
+    }
+    void State(string? wave)
+    {
+        if (wave is not null && Model.History.TryGetValue(wave, out var own)) { @Ui.Badge("success", own ? "En el histórico" : "En el histórico, de otro archivo") } else { @Ui.Badge("neutral", "Sin procesar") }
+    }
     static string? Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     static string Long(string? iso) => iso is { Length: 10 } ? $"{iso[8..]}-{iso[5..7]}-{iso[..4]}" : "";
     var joined = !p.Date && p.Groups.Where(g => g.Wave is not null).GroupBy(g => g.Wave).Any(g => g.Count() > 1);
 }
-<div class="entre"><div class="pila gap4"><h1>Separar en olas</h1><p class="sub">@Model.File.Upload.FileName · @Format.Integer(p.Cases) casos. Elija qué define cada ola, revise los meses y aplique.</p></div><a class="btn sec" href="@root/carga">Volver a Carga</a></div>
+<div class="entre"><div class="pila gap4"><h1>Elegir la ola que se procesa</h1><p class="sub">@Model.File.Upload.FileName · @Format.Integer(p.Cases) casos. La ola que marque se suma al histórico. El resto del archivo se descarta: no entra en ningún cálculo.</p></div><div class="fila"><a class="btn sec" href="/estudios/@Shell.Study.Id/base?fuente=archivo-@Model.File.FileId">Ver la base de datos</a><a class="btn sec" href="@back">Volver</a></div></div>
 @if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
 <section class="card pila3"><h2>1. Qué define la ola</h2>
-<form method="get" action="@root/separar" hx-boost="true" class="pila"><div class="seg" role="group" aria-label="Separar por" style="align-self: flex-start"><button name="modo" value="variable" aria-pressed="@(p.Date ? "false" : "true")">Por una variable</button><button name="modo" value="fecha" aria-pressed="@(p.Date ? "true" : "false")">Por una fecha</button></div></form>
+<form method="get" action="@url" hx-boost="true" class="pila"><div class="seg" role="group" aria-label="Separar por" style="align-self: flex-start"><button name="modo" value="variable" aria-pressed="@(p.Date ? "false" : "true")">Por una variable</button><button name="modo" value="fecha" aria-pressed="@(p.Date ? "true" : "false")">Por una fecha</button></div></form>
 <p class="muted">@(p.Date ? "Cada ola tiene una fecha de inicio y una de término, las dos incluidas. Puede ser una sola ola, o varias con fechas distintas." : "Cada valor de la variable es una ola, aunque la entrevista se haya hecho en otro mes.")</p>
 @if (offered.Count == 0) { <div class="aviso info">@(p.Date ? "El archivo no tiene fechas que se puedan leer." : "El archivo no tiene variables con entre 2 y 120 valores distintos.")</div> }
 else
 {
-<form method="get" action="@root/separar" hx-boost="true"><input type="hidden" name="modo" value="@mode">
+<form method="get" action="@url" hx-boost="true"><input type="hidden" name="modo" value="@mode">
 <div class="campo" style="max-width: 560px"><label for="variable">@(p.Date ? "Fecha" : "Variable")</label><select id="variable" name="variable" class="inp" data-auto="@(p.Date ? "no" : "si")">
 @if (p.Date || offered.All(v => !v.Suggested)) { await Options(offered); }
 else { <optgroup label="Sugeridas">@{ await Options(offered.Where(v => v.Suggested)); }</optgroup>@if (offered.Any(v => !v.Suggested)) { <optgroup label="Otras">@{ await Options(offered.Where(v => !v.Suggested)); }</optgroup> } }
@@ -37,39 +44,49 @@ else { <optgroup label="Sugeridas">@{ await Options(offered.Where(v => v.Suggest
 </section>
 @if (p.Groups.Count > 0)
 {
-<form method="post" action="@root/separar" asp-antiforgery="true" class="card pila3">
+<form method="post" action="@url" asp-antiforgery="true" class="card pila3">
 <input type="hidden" name="modo" value="@mode"><input type="hidden" name="variable" value="@p.Variable">
-<h2>2. Olas que se crearán</h2>
-<p class="muted">@(p.Date ? "Ajuste el inicio y el término de cada ola. Deje el mes vacío para no usar esa fila." : "Deje el mes vacío para no usar esos casos. Los valores con el mismo mes quedan en una sola ola.")</p>
-@if (p.Without > 0) { <div class="aviso warning">@Format.Integer(p.Without) @(p.Without == 1 ? "encuesta no tiene" : "encuestas no tienen") valor en @p.Variable y @(p.Without == 1 ? "quedará" : "quedarán") fuera.</div> }
-@if (p.Outside > 0) { <div class="aviso warning">@Format.Integer(p.Outside) @(p.Outside == 1 ? "encuesta queda" : "encuestas quedan") fuera de estas fechas y no se @(p.Outside == 1 ? "usará" : "usarán").</div> }
-@if (!p.Date && p.Groups.Any(g => g.Wave is null)) { <div class="aviso warning">Hay valores que no indican su mes. Escríbalo, o quedarán fuera.</div> }
+<h2>2. Marque la ola que quiere procesar</h2>
+<p class="muted">@(p.Date ? "Puede marcar una o varias, y ajustar el inicio y el término. Las que no marque se descartan." : "Puede marcar una o varias. Las que no marque se descartan. Los valores marcados con el mismo mes quedan en una sola ola.")</p>
+@if (p.Without > 0) { <div class="aviso warning">@Format.Integer(p.Without) @(p.Without == 1 ? "encuesta no tiene" : "encuestas no tienen") valor en @p.Variable y no se @(p.Without == 1 ? "puede" : "pueden") procesar por aquí.</div> }
+@if (p.Outside > 0) { <div class="aviso warning">@Format.Integer(p.Outside) @(p.Outside == 1 ? "encuesta queda" : "encuestas quedan") fuera de todas estas fechas.</div> }
+@if (!p.Date && p.Groups.Any(g => g.Wave is null)) { <div class="aviso warning">Hay valores que no indican su mes. Escríbalo si quiere procesarlos.</div> }
 @if (p.Groups.Any(g => g.Guessed)) { <div class="aviso info">Los meses marcados «por fecha» salen del mes con más entrevistas de cada valor. Revíselos.</div> }
-@if (joined) { <div class="aviso info">Hay valores distintos con el mismo mes: quedarán juntos.</div> }
+@if (joined) { <div class="aviso info">Hay valores distintos con el mismo mes: si marca los dos, quedarán juntos.</div> }
 @if (p.Date)
 {
-<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 27%">Fecha de inicio</th><th scope="col" style="width: 27%">Fecha de término</th><th scope="col" class="n" style="width: 16%">Casos</th><th scope="col" style="width: 30%">Mes de la ola</th></tr></thead><tbody>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 9%">Procesar</th><th scope="col" style="width: 20%">Fecha de inicio</th><th scope="col" style="width: 20%">Fecha de término</th><th scope="col" class="n" style="width: 11%">Casos</th><th scope="col" style="width: 20%">Mes de la ola</th><th scope="col" style="width: 20%">Estado</th></tr></thead><tbody>
 @{ var n = 0; }
 @foreach (var g in p.Groups)
 {
 n++;
-<tr><td><input class="inp mini" style="width: 150px" type="date" name="inicio" aria-label="Inicio de la ola @n" value="@g.First" required></td><td><input class="inp mini" style="width: 150px" type="date" name="termino" aria-label="Término de la ola @n" value="@g.Last" required></td><td class="n">@Format.Integer(g.Cases)</td>
-<td><input class="inp mini" style="width: 150px" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" name="mes" aria-label="Mes de la ola @n" value="@(g.Wave is null ? "" : Format.Wave(g.Wave))"></td></tr>
+<tr>@{ Row(n - 1, g.Wave, $"la ola {n}"); }<td><input class="inp mini" style="width: 150px" type="date" name="inicio" aria-label="Inicio de la ola @n" value="@g.First" required></td><td><input class="inp mini" style="width: 150px" type="date" name="termino" aria-label="Término de la ola @n" value="@g.Last" required></td><td class="n">@Format.Integer(g.Cases)</td>
+<td><input class="inp mini" style="width: 150px" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" name="mes" aria-label="Mes de la ola @n" value="@(g.Wave is null ? "" : Format.Wave(g.Wave))"></td><td>@{ State(g.Wave); }</td></tr>
 }
 </tbody></table></div>
 <div class="fila"><button class="btn sec mini" name="accion" value="contar">Recalcular casos</button><button class="btn sec mini" name="accion" value="agregar">Agregar una ola</button></div>
 }
 else
 {
-<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 38%">Valor</th><th scope="col" class="n" style="width: 12%">Casos</th><th scope="col" style="width: 24%">Entrevistas</th><th scope="col" style="width: 26%">Mes de la ola</th></tr></thead><tbody>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 9%">Procesar</th><th scope="col" style="width: 25%">Valor</th><th scope="col" class="n" style="width: 9%">Casos</th><th scope="col" style="width: 18%">Entrevistas</th><th scope="col" style="width: 20%">Mes de la ola</th><th scope="col" style="width: 19%">Estado</th></tr></thead><tbody>
+@{ var row = 0; }
 @foreach (var g in p.Groups)
 {
-<tr><th scope="row">@g.Label</th><td class="n">@Format.Integer(g.Cases)</td><td>@(g.First is null ? "Sin fecha" : g.First == g.Last ? g.First : $"{g.First} a {g.Last}")</td>
-<td><input type="hidden" name="valor" value="@g.Value"><span class="fila junta"><input class="inp mini" style="width: 150px" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" name="mes" aria-label="Mes de @g.Label" value="@(g.Wave is null ? "" : Format.Wave(g.Wave))">@if (g.Guessed) {<span class="cap">por fecha</span>}</span></td></tr>
+row++;
+<tr>@{ Row(row - 1, g.Wave, g.Label); }<th scope="row">@g.Label</th><td class="n">@Format.Integer(g.Cases)</td><td>@(g.First is null ? "Sin fecha" : g.First == g.Last ? g.First : $"{g.First} a {g.Last}")</td>
+<td><input type="hidden" name="valor" value="@g.Value"><span class="fila junta"><input class="inp mini" style="width: 150px" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" name="mes" aria-label="Mes de @g.Label" value="@(g.Wave is null ? "" : Format.Wave(g.Wave))">@if (g.Guessed) {<span class="cap">por fecha</span>}</span></td><td>@{ State(g.Wave); }</td></tr>
 }
 </tbody></table></div>
 }
-@if (Model.Others.Count > 0) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar las olas que ya vienen de otro archivo.@(existing.Count > 0 ? $" Con estos meses: {string.Join(", ", existing.Take(6).Select(Format.Wave))}{(existing.Count > 6 ? $" y {existing.Count - 6} más" : "")}." : "") Si no la marca, se conservan.</span></label> }
-<div class="fila"><button class="btn" name="accion" value="aplicar" data-confirm="Se separará el archivo con las olas de la tabla. El mapeo se conserva; el peso de estas olas se define de nuevo. ¿Continuar?">Separar en olas</button><a class="btn sec" href="@root/carga">Cancelar</a></div>
+@if (Model.History.Count > 0) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar en el histórico las olas marcadas que ya están. Si no lo marca, el histórico no cambia: solo se suma lo nuevo.</span></label> }
+<div class="fila"><button class="btn" name="accion" value="aplicar" data-confirm="Las olas marcadas se sumarán al histórico y el resto del archivo no se usará. ¿Continuar?">Procesar lo marcado</button><a class="btn sec" href="@back">Cancelar</a></div>
 </form>
+}
+@if (Model.Waiting)
+{
+<section class="card pila3"><h2>Otras opciones</h2>
+<form method="post" action="@url" asp-antiforgery="true" class="fila fin gap16"><div class="campo" style="flex: 0 1 220px"><label for="mes-todo">Mes de la ola</label><input id="mes-todo" name="mes" class="inp" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-11" required></div>
+@if (Model.History.Count > 0) { <label class="chk"><input type="checkbox" name="reemplazar" value="true"><span>Reemplazar si ya existe</span></label> }
+<button class="btn sec" name="accion" value="todo" data-confirm="Todos los casos del archivo se procesarán como una sola ola. ¿Continuar?">Procesar todo el archivo como una sola ola</button></form>
+<form method="post" action="/estudios/@Shell.Study.Id/archivos/@Model.File.FileId/descartar" asp-antiforgery="true" data-confirm="El archivo se quitará sin procesar ninguna ola. El histórico no cambia. ¿Descartarlo?"><button class="btn peligro mini">Descartar el archivo</button></form></section>
 }

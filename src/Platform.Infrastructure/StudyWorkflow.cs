@@ -100,35 +100,78 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         s.PlanVersion++;
     }
 
-    /// <summary>Guarda el original, lee sus casos y agrega o reemplaza la ola.</summary>
-    public async Task<string> Upload(Study study, string wave, IReadOnlyList<OriginalFile> files, UserAccount user, CancellationToken ct)
+    /// <summary>
+    /// Guarda el original y lee sus casos. Si trae una sola ola, la agrega o la reemplaza. Si trae varias, o no se dijo el mes,
+    /// el archivo queda en espera y el estudio no cambia hasta que se elija qué ola procesar.
+    /// </summary>
+    public async Task<UploadResult> Upload(Study study, string? wave, IReadOnlyList<OriginalFile> files, bool replace, UserAccount user, CancellationToken ct)
     {
         var fileName = string.Join(" + ", files.Select(f => f.Name));
         var (file, sha, size) = await storage.SaveOriginal(study.Id, files, ct);
         try
         {
-            if (store.State(study).Files.FirstOrDefault(f => f.Upload.Sha256 == sha && f.Wave != wave) is { } same)
-                throw new EngineDataException($"Este archivo ya está cargado en la ola {Format.Wave(same.Wave)}: su huella es idéntica.");
+            var before = store.State(study);
+            var same = before.Waiting.Concat(before.Files).FirstOrDefault(f => f.Upload.Sha256 == sha);
+            if (same is not null && (wave is null || same.Select is not null || same.Wave == ""))
+            {
+                storage.DeleteOriginal(study.Id, file);
+                return new($"Este archivo ya estaba cargado desde el {Format.DateTime(same.Upload.At)}. Elija la ola que quiere procesar.", same.FileId);
+            }
+            if (same is not null && before.Files.FirstOrDefault(f => f.Upload.Sha256 == sha && f.Wave != wave) is { } other)
+                throw new EngineDataException($"Este archivo ya está cargado en la ola {Format.Wave(other.Wave)}: su huella es idéntica.");
             var read = await engine.Import(study.Id, file, ct);
             var info = new UploadInfo(fileName.Length > 260 ? fileName[^260..] : fileName, size, sha, DateTimeOffset.Now, user.Name, "");
-            var before = store.State(study);
+            if (wave is null || await HasSeveralWaves(study, file, ct))
+            {
+                await Change(study, s => s.Waiting = [.. s.Waiting, new WaveFile("", file, info) { Reader = read.Reader }], ct);
+                store.Log(user.Name, $"Cargó un archivo de {study.Name} para elegir la ola: {read.Cases} casos, SHA-256 {sha[..12]}");
+                return new($"Archivo leído: {Format.Integer(read.Cases)} casos.{(wave is null ? "" : " Trae más de una ola.")} Elija cuál quiere procesar.", file);
+            }
             var replaced = before.File(wave) is not null;
-            var forgotten = before.File(wave) is { } old && before.Files.Count(f => f.FileId == old.FileId) == 1 ? before.Removed(old.FileId).Count : 0;
+            if (replaced && !replace) throw new EngineDataException($"La ola {Format.Wave(wave)} ya existe. Marque «Reemplazar» si quiere cambiar su archivo.");
+            var forgotten = Forgotten(before, [wave], file);
             await Change(study, s =>
             {
                 s.Concepts = read.Concepts;
                 s.Files = [.. s.Files.Where(f => f.Wave != wave), new WaveFile(wave, file, info) { Reader = read.Reader }];
-                if (replaced) { s.Weights.Remove(wave); s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != wave)]; }
+                if (replaced) Forget(s, [wave]);
                 Merge(s, read);
             }, ct);
             store.Log(user.Name, $"{(replaced ? "Reemplazó" : "Cargó")} la ola {Format.Wave(wave)} de {study.Name}: {read.Cases} casos, SHA-256 {sha[..12]}");
-            return $"Ola {Format.Wave(wave)} {(replaced ? "reemplazada" : "cargada")}: {Format.Integer(read.Cases)} casos.{(forgotten > 0 ? $" Los {Format.Integer(forgotten)} registros eliminados eran del archivo anterior: revise si debe eliminarlos también en este." : "")}";
+            return new($"Ola {Format.Wave(wave)} {(replaced ? "reemplazada" : "cargada")}: {Format.Integer(read.Cases)} casos.{forgotten}", null);
         }
         catch
         {
             storage.DeleteOriginal(study.Id, file);
             throw;
         }
+    }
+
+    /// <summary>Una variable que parece la ola y que nombra al menos dos meses distintos.</summary>
+    private async Task<bool> HasSeveralWaves(Study study, string file, CancellationToken ct)
+    {
+        var p = await engine.Split(study.Id, file, new SplitQuery(null, false, []), ct);
+        return p.ByValue is [{ Suggested: true }, ..] && p.Groups.Where(g => g.Wave is not null && !g.Guessed).Select(g => g.Wave).Distinct().Count() > 1;
+    }
+
+    /// <summary>Los registros eliminados son posiciones de un archivo: no pasan al que lo reemplaza.</summary>
+    private static string Forgotten(StudyState s, IReadOnlyCollection<string> waves, string file)
+    {
+        var n = s.Files.Where(f => waves.Contains(f.Wave) && f.FileId != file).Sum(f => s.Removals.Where(r => r.Active && r.FileId == f.FileId && r.Wave == f.Wave).Sum(r => r.Rows.Count));
+        return n == 0 ? "" : $" {(n == 1 ? "Un registro eliminado era" : $"{Format.Integer(n)} registros eliminados eran")} del archivo anterior: revise si debe eliminarlos también en este.";
+    }
+
+    /// <summary>Quita un archivo en espera. Ninguna ola lo usa, así que también se borra su copia.</summary>
+    public async Task Discard(Study study, string file, UserAccount user, CancellationToken ct)
+    {
+        var name = "";
+        await Change(study, s =>
+        {
+            name = (s.Waiting.FirstOrDefault(f => f.FileId == file) ?? throw new EngineDataException("Ese archivo ya no está en espera.")).Upload.FileName;
+            s.Waiting = [.. s.Waiting.Where(f => f.FileId != file)];
+        }, ct);
+        storage.DeleteOriginal(study.Id, file);
+        store.Log(user.Name, $"Descartó el archivo {name} de {study.Name} sin procesarlo");
     }
 
     /// <summary>El peso y los cambios de una ola dejan de valer cuando cambian sus casos o sus categorías.</summary>
@@ -139,37 +182,58 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
     }
 
     /// <summary>
-    /// Reparte en olas los casos de un archivo que acumula varias. El archivo se guarda una sola vez y cada ola usa sus casos.
-    /// Volver a separarlo sustituye la separación anterior. Las olas que vienen de otros archivos se conservan, salvo que se pida reemplazarlas.
+    /// Suma al histórico las olas elegidas de un archivo; el resto de sus casos no se usa. El archivo se guarda una sola vez y cada ola toma sus casos.
+    /// Las olas que ya están se conservan. Cambiar una, o quitar otra del mismo archivo que comparte encuestas, exige pedir el reemplazo.
     /// </summary>
-    public async Task<string> Split(Study study, string wave, IReadOnlyDictionary<string, WaveSelection> months, bool replace, UserAccount user, CancellationToken ct)
+    public async Task<string> AddWaves(Study study, string file, IReadOnlyDictionary<string, WaveSelection?> chosen, bool replace, UserAccount user, CancellationToken ct)
     {
-        var dates = months.Where(m => m.Value.First is not null).OrderBy(m => m.Value.First).ToList();
-        if (dates.FirstOrDefault(m => m.Value.First > m.Value.Last) is { Value: not null } wrong) throw new EngineDataException($"Ola {Format.Wave(wrong.Key)}: la fecha de inicio debe ser anterior o igual a la de término.");
+        var dates = chosen.Where(m => m.Value?.First is not null).OrderBy(m => m.Value!.First).ToList();
+        if (dates.FirstOrDefault(m => m.Value!.First > m.Value.Last) is { Value: not null } wrong) throw new EngineDataException($"Ola {Format.Wave(wrong.Key)}: la fecha de inicio debe ser anterior o igual a la de término.");
         foreach (var (a, b) in dates.Zip(dates.Skip(1)))
-            if (b.Value.First <= a.Value.Last) throw new EngineDataException($"Las fechas de las olas {Format.Wave(a.Key)} y {Format.Wave(b.Key)} se cruzan: una encuesta quedaría en las dos.");
+            if (b.Value!.First <= a.Value!.Last) throw new EngineDataException($"Las fechas de las olas {Format.Wave(a.Key)} y {Format.Wave(b.Key)} se cruzan: una encuesta quedaría en las dos.");
+        var before = store.State(study);
+        var read = before.Waiting.Any(f => f.FileId == file) ? await engine.Import(study.Id, file, ct) : null;
         List<WaveFile> made = [];
-        var kept = 0;
+        List<string> gone = [], kept = [];
         await Change(study, s =>
         {
-            var source = s.File(wave) ?? throw new EngineDataException("La ola ya no existe.");
-            var own = s.Files.Where(f => f.FileId == source.FileId).ToList();
-            var others = s.Files.Except(own).ToList();
-            var wanted = months.Where(m => replace || others.All(f => f.Wave != m.Key)).ToList();
-            kept = months.Count - wanted.Count;
-            if (wanted.Count == 0) throw new EngineDataException("Todas esas olas ya existen con otro archivo. Marque «Reemplazar» si quiere cambiarlas.");
-            made = [.. wanted.Select(m => source with { Wave = m.Key, Select = m.Value })];
+            var source = s.Source(file) ?? throw new EngineDataException("El archivo ya no está disponible.");
+            // Una ola que usa el archivo completo es la que se está separando: no estorba.
+            bool Whole(WaveFile f) => f.FileId == file && f.Select is null;
+            kept = replace ? [] : [.. chosen.Keys.Where(w => s.File(w) is { } f && !Whole(f)).Order()];
+            made = [.. chosen.Where(m => !kept.Contains(m.Key)).Select(m => new WaveFile(m.Key, file, source.Upload) { Reader = read?.Reader ?? source.Reader, Select = m.Value })];
+            if (made.Count == 0) throw new EngineDataException($"{(kept.Count == 1 ? $"La ola {Format.Wave(kept[0])} ya está" : "Esas olas ya están")} en el histórico. Marque «Reemplazar» si quiere cambiarla{(kept.Count == 1 ? "" : "s")}.");
             var now = made.Select(f => f.Wave).ToHashSet();
-            var gone = own.Select(f => f.Wave).Where(w => !now.Contains(w) && others.All(f => f.Wave != w)).ToList();
+            var crossed = s.Files.Where(f => f.FileId == file && !now.Contains(f.Wave) && made.Any(m => Shares(f.Select, m.Select))).ToList();
+            if (!replace && crossed.FirstOrDefault(f => !Whole(f)) is { } clash)
+                throw new EngineDataException($"La ola {Format.Wave(clash.Wave)} del histórico salió de este mismo archivo y puede compartir encuestas con la que eligió. Use el mismo criterio con que la separó, o marque «Reemplazar» para quitarla.");
+            gone = [.. crossed.Select(f => f.Wave)];
             if (gone.FirstOrDefault(w => store.PublicationsOf(study.Id).Any(p => p.Wave == w)) is { } published)
-                throw new EngineDataException($"La ola {Format.Wave(published)} está publicada y con esta separación desaparece. Despublíquela antes.");
+                throw new EngineDataException($"La ola {Format.Wave(published)} está publicada y con esta selección desaparece. Despublíquela antes.");
             Forget(s, [.. now, .. gone]);
             foreach (var w in gone) s.Coding.Remove(w);
-            s.Files = [.. others.Where(f => !now.Contains(f.Wave)), .. made];
+            s.Files = [.. s.Files.Where(f => !now.Contains(f.Wave) && !gone.Contains(f.Wave)), .. made];
+            s.Waiting = [.. s.Waiting.Where(f => f.FileId != file)];
+            if (read is null) return;
+            s.Concepts = read.Concepts;
+            Merge(s, read);
         }, ct);
-        var cases = store.FindStudy(user, study.Id)!.Waves.Where(w => made.Any(f => f.Wave == w.Wave)).Sum(w => w.Cases);
-        store.Log(user.Name, $"Separó en {made.Count} olas el archivo {made[0].Upload.FileName} de {study.Name}, por {months.First().Value.Variable}");
-        return $"Archivo separado en {made.Count} {(made.Count == 1 ? "ola" : "olas")}: {Format.Integer(cases)} casos.{(kept > 0 ? $" {(kept == 1 ? "Una ola que ya existía se conservó" : $"{kept} olas que ya existían se conservaron")} sin cambios." : "")}";
+        var waves = store.FindStudy(user, study.Id)!.Waves;
+        var cases = waves.Where(w => made.Any(f => f.Wave == w.Wave)).Sum(w => w.Cases);
+        List<string> names = [.. made.Select(f => Format.Wave(f.Wave)).Order()];
+        store.Log(user.Name, $"Procesó {(names.Count == 1 ? $"la ola {names[0]}" : $"{names.Count} olas")} de un archivo de {study.Name}: {cases} casos{(chosen.Values.First() is { } by ? $", por {(by.Variable.Length > 80 ? by.Variable[..80] : by.Variable)}" : "")}{(gone.Count > 0 ? $". Quitó {gone.Count} que compartían encuestas" : "")}");
+        return $"{(names.Count == 1 ? $"Ola {names[0]} procesada" : $"{names.Count} olas procesadas")}: {Format.Integer(cases)} casos. El histórico tiene {waves.Count} {(waves.Count == 1 ? "ola" : "olas")}."
+            + (kept.Count > 0 ? $" Sin cambios, porque ya {(kept.Count == 1 ? "estaba" : "estaban")}: {string.Join(", ", kept.Select(Format.Wave))}." : "")
+            + (gone.Count > 0 ? $" {(gone.Count == 1 ? "Salió" : "Salieron")} del histórico: {string.Join(", ", gone.Select(Format.Wave))}." : "")
+            + Forgotten(before, [.. made.Select(f => f.Wave)], file);
+    }
+
+    /// <summary>Si dos selecciones de un mismo archivo pueden tomar la misma encuesta. Con criterios distintos no se puede descartar.</summary>
+    private static bool Shares(WaveSelection? a, WaveSelection? b)
+    {
+        if (a is null || b is null || a.Variable != b.Variable || a.Date != b.Date) return true;
+        if (!a.Date) return a.Values.Intersect(b.Values).Any();
+        return a.First is null || b.First is null || (a.First <= b.Last && b.First <= a.Last);
     }
 
     /// <summary>Saca registros del cálculo y de las salidas. El archivo original no cambia; quedan la justificación, la persona y la fecha.</summary>
@@ -305,3 +369,6 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         }, ct);
     }
 }
+
+/// <summary>Con archivo, falta elegir qué ola suya se procesa.</summary>
+public sealed record UploadResult(string Message, string? Choose);

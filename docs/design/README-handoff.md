@@ -447,6 +447,8 @@ Con casos reales:
 - La cola de trabajos sigue en memoria. Hangfire queda pendiente.
 - Solo se crean estudios CEX.
 - Un archivo acumulado se separa en olas por una variable o por fecha de inicio y de término, con vista previa editable. Cada ola guarda qué casos usa, no una copia.
+- Un archivo con varias olas queda en espera hasta elegir cuál se procesa. La elegida se suma al histórico; nada del histórico se reemplaza sin marcarlo. Sustituye a «Separar en olas».
+- «Base de datos» es una pantalla nueva, solo de consulta: registros y valores de cada variable, sin datos personales.
 - «Eliminar registros» es una pantalla nueva. No borra datos: excluye filas del cálculo, con justificación obligatoria y auditoría, y permite restaurarlas. También entra el rol Analista.
 - Una ola leída con una versión anterior del lector se avisa en Carga y en Mapeo, y se vuelve a leer desde el original guardado.
 - «Equivalente» y «Recodificar» no se ofrecen cuando cambia una escala: falta una fórmula de conversión.

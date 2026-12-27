@@ -226,35 +226,66 @@ public sealed partial class RealTests : IAsyncLifetime
 
         // Agosto ya existe con otro archivo.
         await Upload(admin, id, "2026-08", Path.Combine(files, "ola-2026-11.sav"));
-        await Upload(admin, id, "2026-10", Path.Combine(files, "acumulado.sav"));
+        // Un archivo con varias olas queda en espera, aunque se haya escrito un mes: el histórico no cambia.
+        var chosen = await Upload(admin, id, "2026-10", Path.Combine(files, "acumulado.sav"));
+        Assert.Contains("Trae más de una ola", chosen);
+        Assert.Equal([301], Cases());
+        var file = Assert.Single(store.State(Study()).Waiting).FileId;
+        var page = $"/estudios/{id}/archivos/{file}/olas";
+        Assert.Contains("Medición AGOSTO 2026", chosen);
+        Assert.Contains("1 encuesta no tiene valor en OLA", chosen);
+        // Propone la más reciente que falta. Agosto ya está, de otro archivo.
+        Assert.Contains("value=\"2\" checked", chosen);
+        Assert.Single(Regex.Matches(chosen, "name=\"procesar\" value=\"\\d+\" checked"));
+        Assert.Contains("En el histórico, de otro archivo", chosen);
+        // El mismo archivo no se guarda dos veces.
+        Assert.Contains("ya estaba cargado", await Upload(admin, id, "", Path.Combine(files, "acumulado.sav")));
+        Assert.Equal(file, Assert.Single(store.State(Study()).Waiting).FileId);
+        // Se puede mirar antes de procesar, y descartar.
+        Assert.Contains("900 registros", await admin.Html($"/estudios/{id}/base?fuente=archivo-{file}"));
+        await Send(admin, page, $"/estudios/{id}/archivos/{file}/descartar", []);
+        Assert.Empty(store.State(Study()).Waiting);
+        Assert.Equal(HttpStatusCode.NotFound, await admin.Status(page));
+
+        await Upload(admin, id, "", Path.Combine(files, "acumulado.sav"));
+        file = Assert.Single(store.State(Study()).Waiting).FileId;
+        page = $"/estudios/{id}/archivos/{file}/olas";
+        await Send(admin, page, page, new() { ["accion"] = "todo", ["mes"] = "2026-10" });
+        Assert.Equal([301, 900], Cases());
         await Send(admin, $"/estudios/{id}/olas/2026-10/mapeo", $"/estudios/{id}/olas/2026-10/mapeo/aprobar-sugeridas", []);
         Assert.Contains("encuestas de otros meses", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
-        var page = $"/estudios/{id}/olas/2026-10/separar";
-        var html = await admin.Html(page);
-        Assert.Contains("Medición AGOSTO 2026", html);
-        Assert.Contains("1 encuesta no tiene valor en OLA", html);
 
         Task<HttpResponseMessage> Apply(string mode, string variable, bool replace, params (string Value, string Month)[] rows) => admin.PostMany(page, page,
-            [new("modo", mode), new("variable", variable), new("reemplazar", replace ? "true" : "false"), .. rows.SelectMany(r => new KeyValuePair<string, string>[] { new("valor", r.Value), new("mes", r.Month) })]);
+            [new("accion", "aplicar"), new("modo", mode), new("variable", variable), new("reemplazar", replace ? "true" : "false"), .. rows.SelectMany((r, i) => new KeyValuePair<string, string>[] { new("procesar", $"{i}"), new("valor", r.Value), new("mes", r.Month) })]);
         (string, string)[] all = [("Medición AGOSTO 2026", "2026-08"), ("Medición septiembre 2026", "2026-09"), ("Medición Octubre 2026", "2026-10")];
-        var file = store.State(Study()).File("202610")!.FileId;
+        // Solo octubre: el resto del archivo se descarta. Septiembre se suma después, y octubre sigue igual.
+        await Apply("variable", "OLA", false, all[2]);
+        Assert.Equal([301, 300], Cases());
+        await Apply("variable", "OLA", false, all[1]);
+        Assert.Equal([301, 300, 300], Cases());
+        // Lo que ya está no cambia si no se pide.
+        Assert.Contains("ya está en el histórico", WebUtility.HtmlDecode(await (await Apply("variable", "OLA", false, all[0])).Content.ReadAsStringAsync(ct)));
+        Assert.Contains("Marque la ola", await Send(admin, page, page, new() { ["accion"] = "aplicar", ["modo"] = "variable", ["variable"] = "OLA", ["valor"] = "Medición Octubre 2026", ["mes"] = "2026-10" }));
+        await Send(admin, $"/estudios/{id}/olas/2026-10/mapeo", $"/estudios/{id}/olas/2026-10/mapeo/aprobar-sugeridas", []);
         Assert.True((await Apply("variable", "OLA", false, all)).IsSuccessStatusCode);
         Assert.Equal([301, 300, 300], Cases());
         Assert.NotEqual(file, store.State(Study()).File("202608")!.FileId);
         Assert.Equal(["Medición septiembre 2026"], store.State(Study()).File("202609")!.Select!.Values);
 
-        // Volver a separar sustituye lo anterior; por fecha, cinco entrevistas pasan a octubre.
+        // Con «Reemplazar» sí cambian; por fecha, cinco entrevistas pasan a octubre.
         await Apply("variable", "OLA", true, all);
         Assert.Equal([299, 300, 300], Cases());
-        Task<HttpResponseMessage> Dates(string action, params (string First, string Last, string Month)[] rows) => admin.PostMany(page, page,
-            [new("accion", action), new("modo", "fecha"), new("variable", "FECHA"), .. rows.SelectMany(r => new KeyValuePair<string, string>[] { new("inicio", r.First), new("termino", r.Last), new("mes", r.Month) })]);
+        Task<HttpResponseMessage> Dates(string action, bool replace, params (string First, string Last, string Month)[] rows) => admin.PostMany(page, page,
+            [new("accion", action), new("modo", "fecha"), new("variable", "FECHA"), new("reemplazar", replace ? "true" : "false"), .. rows.SelectMany((r, i) => new KeyValuePair<string, string>[] { new(r.Month == "" ? "otro" : "procesar", $"{i}"), new("inicio", r.First), new("termino", r.Last), new("mes", r.Month) })]);
         // Recalcular y agregar solo muestran.
-        Assert.Contains("value=\"2026-10-29\"", await (await Dates("agregar", ("2026-09-01", "2026-10-28", "2026-09"))).Content.ReadAsStringAsync(ct));
+        Assert.Contains("value=\"2026-10-29\"", await (await Dates("agregar", false, ("2026-09-01", "2026-10-28", "2026-09"))).Content.ReadAsStringAsync(ct));
         Assert.Equal([299, 300, 300], Cases());
-        Assert.Contains("se cruzan", WebUtility.HtmlDecode(await (await Dates("aplicar", ("2026-09-01", "2026-09-30", "2026-09"), ("2026-09-30", "2026-10-31", "2026-10"))).Content.ReadAsStringAsync(ct)));
-        Assert.Contains("dos veces", WebUtility.HtmlDecode(await (await Dates("aplicar", ("2026-09-01", "2026-09-30", "2026-09"), ("2026-10-01", "2026-10-31", "2026-09"))).Content.ReadAsStringAsync(ct)));
+        // Otro criterio sobre el mismo archivo podría repetir encuestas: no quita olas sin pedirlo.
+        Assert.Contains("puede compartir encuestas", WebUtility.HtmlDecode(await (await Dates("aplicar", false, ("2026-11-01", "2026-11-30", "2026-11"))).Content.ReadAsStringAsync(ct)));
+        Assert.Contains("se cruzan", WebUtility.HtmlDecode(await (await Dates("aplicar", true, ("2026-09-01", "2026-09-30", "2026-09"), ("2026-09-30", "2026-10-31", "2026-10"))).Content.ReadAsStringAsync(ct)));
+        Assert.Contains("dos veces", WebUtility.HtmlDecode(await (await Dates("aplicar", true, ("2026-09-01", "2026-09-30", "2026-09"), ("2026-10-01", "2026-10-31", "2026-09"))).Content.ReadAsStringAsync(ct)));
         Assert.Equal([299, 300, 300], Cases());
-        await Dates("aplicar", ("2026-08-01", "2026-08-31", ""), ("2026-09-01", "2026-09-30", "2026-09"), ("2026-10-01", "2026-10-31", "2026-10"));
+        await Dates("aplicar", true, ("2026-08-01", "2026-08-31", ""), ("2026-09-01", "2026-09-30", "2026-09"), ("2026-10-01", "2026-10-31", "2026-10"));
         Assert.Equal([295, 305], Cases());
         Assert.Equal(["202609", "202610"], Study().Waves.Select(w => w.Wave));
 
@@ -287,6 +318,19 @@ public sealed partial class RealTests : IAsyncLifetime
         await Send(admin, records, records + "/restaurar", new() { ["eliminacion"] = store.State(Study()).Removals[0].Id });
         Assert.Equal([295, 304], Cases());
         Assert.Contains("Restaurado", await admin.Html(records));
+
+        // La base se puede mirar: la ola sin los eliminados y el archivo completo, nunca los datos personales.
+        var data = $"/estudios/{id}/base";
+        Assert.Contains("304 registros", await admin.Html($"{data}?fuente=ola-202610"));
+        var whole = await admin.Html($"{data}?fuente=archivo-{file}&registro=10001");
+        Assert.Contains("900 registros", whole);
+        Assert.Contains("10001", whole);
+        var listed = await admin.Html($"{data}?fuente=archivo-{file}&vista=variables&variable=P2");
+        Assert.Contains("Dato personal, no se muestra", listed);
+        Assert.Contains("vista=registros&buscar=&variable=P2&valor=6", listed);
+        foreach (var url in new[] { "&vista=variables&variable=FONO", "&variable=FONO", "&buscar=FONO", "&vista=variables&variable=COMENT", "&variable=COMENT" })
+            Assert.DoesNotMatch(@"\b9\d{8}\b", await admin.Html($"{data}?fuente=archivo-{file}{url}"));
+        Assert.Equal(HttpStatusCode.NotFound, await admin.Status($"{data}?fuente=archivo-otro"));
 
         // Releer conserva la separación, los eliminados y guarda una sola copia nueva.
         await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Files = [.. x.Files.Select(f => f with { Reader = 0 })], ct);
@@ -380,6 +424,7 @@ public sealed partial class RealTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}/cex"));
             // El rol Analista elimina registros de sus estudios, aunque no entra a Carga.
             Assert.Equal(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}{wave2}/registros"));
+            Assert.Equal(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}/base"));
             Assert.NotEqual(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}{wave2}/carga"));
             var cases = Study().Waves[^1].Cases;
             Assert.Contains("Un registro eliminado", await Send(analyst, $"/estudios/{id}{wave2}/registros", $"/estudios/{id}{wave2}/registros/eliminar", new() { ["fila"] = "5", ["motivo"] = "Entrevista anulada por supervisión" }));

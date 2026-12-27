@@ -1,0 +1,73 @@
+@model DataPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Base de datos"; ViewData["Activo"] = "base";
+    var root = $"/estudios/{Shell.Study!.Id}/base"; var file = Model.Source.File;
+    string Short(string s) => s.Length > 80 ? s[..80] + "…" : s;
+    string Go(bool records, string? variable, string? value = null, int page = 0, int block = 0, string? search = null, string? record = null) =>
+        $"{root}?fuente={Model.Source.Key}&vista={(records ? "registros" : "variables")}&buscar={Uri.EscapeDataString(search ?? Model.Search)}&variable={Uri.EscapeDataString(variable ?? "")}&valor={Uri.EscapeDataString(value ?? "")}&registro={Uri.EscapeDataString(record ?? "")}&codigos={(Model.Codes ? "true" : "false")}&pagina={page}&columnas={block}";
+    string Same(int page, int block) => Go(true, Model.By?.Name, Model.Value, page, block, null, Model.Record);
+    string Kind(VariableSummary v) => v.Kind == "date" ? "Fecha" : v.Kind == "text" ? "Texto" : v.Options > 0 ? "Categorías" : "Número";
+    string Number(double? x) => x is { } v ? (v == Math.Floor(v) ? Format.Integer((long)v) : Format.Number(v, 2)) : "";
+    string Share(int n) => Model.Cases == 0 ? "" : Format.Percent(100.0 * n / Model.Cases);
+    var personal = Model.All.Count(v => v.Personal); var last = Math.Max(0, ((Model.Page?.Total ?? 0) - 1) / Model.Size); var lastBlock = Math.Max(0, (Model.Open - 1) / Model.Columns);
+}
+<div class="entre"><div class="pila gap4"><h1>Base de datos</h1><p class="sub">@Model.Source.Name · @Format.Integer(Model.Cases) registros · @Format.Integer(Model.All.Count) variables. Solo consulta: aquí no se modifica nada.</p></div></div>
+<section class="card pila3">
+<form method="get" action="@root" hx-boost="true" class="fila fin gap16"><input type="hidden" name="vista" value="@(Model.Records ? "registros" : "variables")"><input type="hidden" name="codigos" value="@(Model.Codes ? "true" : "false")">
+<div class="campo" style="flex: 1 1 320px"><label for="fuente">Qué quiere ver</label><select id="fuente" name="fuente" class="inp" data-auto><optgroup label="Histórico procesado">@foreach (var s in Model.Sources.Where(s => !s.Whole)) { <option value="@s.Key" selected="@(s == Model.Source)">@s.Name</option> }</optgroup><optgroup label="Archivos cargados">@foreach (var s in Model.Sources.Where(s => s.Whole)) { <option value="@s.Key" selected="@(s == Model.Source)">@s.Name (@Format.DateTime(s.File.Upload.At))</option> }</optgroup></select></div>
+<div class="campo" style="flex: 1 1 260px"><label for="buscar">Buscar variables por nombre o etiqueta</label><input id="buscar" name="buscar" class="inp" value="@Model.Search"></div><button class="btn sec">Buscar</button></form>
+<p class="cap">@(Model.Source.Whole ? "Es el archivo tal como se cargó: incluye las olas descartadas y los registros eliminados." : "Son los registros que entran en los cálculos de la ola, sin los eliminados.")@(personal > 0 ? $" {personal} {(personal == 1 ? "variable tiene datos personales y no se muestra" : "variables tienen datos personales y no se muestran")}." : "")</p>
+<div class="seg" role="group" aria-label="Vista"><a class="btn quieto" href="@Go(true, null)" aria-current="@(Model.Records ? "true" : null)">Registros</a><a class="btn quieto" href="@Go(false, null)" aria-current="@(Model.Records ? null : "true")">Variables y valores</a></div>
+</section>
+@if (Model.Records)
+{
+var page = Model.Page!;
+<section class="card pila3"><div class="entre"><h2>Registros</h2><span class="muted">@Format.Integer(page.Total) @(page.Total == Model.Cases ? "en total" : "encontrados")</span></div>
+<form method="get" action="@root" hx-boost="true" class="fila fin gap16"><input type="hidden" name="fuente" value="@Model.Source.Key"><input type="hidden" name="vista" value="registros"><input type="hidden" name="buscar" value="@Model.Search"><input type="hidden" name="columnas" value="@Model.Block">
+@if (Model.Record is not null) { <div class="campo" style="flex: 1 1 180px"><label for="registro">ID</label><input id="registro" name="registro" class="inp" value="@Model.Record"></div> }
+<div class="campo" style="flex: 2 1 240px"><label for="variable">Filtrar por variable</label><select id="variable" name="variable" class="inp" data-auto><option value="">Sin filtro</option>@foreach (var v in Model.All.Where(v => !v.Personal && v.Answered > 0)) { <option value="@v.Name" selected="@(v.Name == Model.By?.Name)">@v.Name@(v.Label != v.Name ? $" · {Short(v.Label)}" : "")</option> }</select></div>
+@if (Model.By is not null) { <input type="hidden" name="antes" value="@Model.By.Name"><div class="campo" style="flex: 2 1 220px"><label for="valor">Valor</label><select id="valor" name="valor" class="inp" data-auto><option value="">Cualquiera</option>@foreach (var v in page.Values) { <option value="@v.Value" selected="@(v.Value == Model.Value)">@Short(v.Label) (@Format.Integer(v.Cases))</option> }</select></div> }
+<div class="campo" style="flex: 0 1 170px"><label for="codigos">Mostrar</label><select id="codigos" name="codigos" class="inp" data-auto><option value="false">Etiquetas</option><option value="true" selected="@Model.Codes">Códigos</option></select></div>
+<button class="btn sec">Filtrar</button></form>
+@if (page.Unknown.Count > 0) { <div class="aviso warning">No @(page.Unknown.Count == 1 ? "está" : "están") aquí: @string.Join(", ", page.Unknown.Take(20))@(page.Unknown.Count > 20 ? "…" : "")</div> }
+@if (Model.Shown.Count == 0) { <p class="muted">Ninguna variable coincide con la búsqueda.</p> }
+else if (page.Rows.Count == 0) { <p class="muted">Ningún registro coincide con el filtro.</p> }
+else
+{
+<div class="fila"><span class="muted">Variables @(Model.Block * Model.Columns + 1) a @(Model.Block * Model.Columns + Model.Shown.Count) de @Format.Integer(Model.Open)</span>@if (Model.Block > 0) { <a class="btn sec mini" href="@Same(Model.Number, Model.Block - 1)">Variables anteriores</a> }@if (Model.Block < lastBlock) { <a class="btn sec mini" href="@Same(Model.Number, Model.Block + 1)">Más variables</a> }</div>
+<div class="scroll" tabindex="0" role="region" aria-label="Registros"><table class="t densa datos"><thead><tr><th scope="col">@(Model.Record is null ? "Fila" : "ID")</th>@foreach (var v in Model.Shown) {<th scope="col" title="@v.Label"><a href="@Go(false, v.Name)">@v.Name</a>@if (v.Label != v.Name) {<span>@(v.Label.Length > 40 ? v.Label[..40] + "…" : v.Label)</span>}</th>}</tr></thead><tbody>
+@foreach (var r in page.Rows) { <tr><th scope="row" class="mono">@r.Id</th>@foreach (var x in r.Cells) {<td>@if (x.Length == 0) {<span class="cap" aria-label="vacío">–</span>} else {@x}</td>}</tr> }
+</tbody></table></div>
+@if (last > 0) { <div class="fila">@if (Model.Number > 0) { <a class="btn sec mini" href="@Same(Model.Number - 1, Model.Block)">Anterior</a> }<span class="muted">Página @Format.Integer(Model.Number + 1) de @Format.Integer(last + 1)</span>@if (Model.Number < last) { <a class="btn sec mini" href="@Same(Model.Number + 1, Model.Block)">Siguiente</a> }</div> }
+}
+</section>
+}
+else
+{
+@if (Model.By is { } b)
+{
+<section class="card pila3" id="valores"><div class="entre"><div class="pila gap4"><h2><span class="mono">@b.Name</span></h2><p class="muted">@b.Label</p></div><a class="btn quieto" href="@Go(false, null)">Volver a la lista</a></div>
+<p>@Kind(b) · @Format.Integer(b.Answered) con respuesta · @Format.Integer(Model.Cases - b.Answered) vacíos@(b.Mean is null ? "" : $" · mínimo {Number(b.Low)}, máximo {Number(b.High)}, promedio {Number(b.Mean)}")</p>
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 16%">Código</th><th scope="col" style="width: 48%">Valor</th><th scope="col" class="n" style="width: 12%">Registros</th><th scope="col" class="n" style="width: 12%">% del total</th><th scope="col" style="width: 12%"></th></tr></thead><tbody>
+@foreach (var v in Model.Page!.Values) { <tr><td class="mono">@(b.Kind != "num" || v.Value == "(vacío)" ? "" : v.Value)</td><th scope="row">@v.Label</th><td class="n">@Format.Integer(v.Cases)</td><td class="n">@Share(v.Cases)</td><td><a href="@Go(true, b.Name, v.Value, search: "")" aria-label="Ver los registros con @v.Label">Ver registros</a></td></tr> }
+</tbody></table></div>
+@if (Model.Page.MoreValues) { <p class="cap">Se muestran los 200 valores más frecuentes de @Format.Integer(b.Distinct).</p> }
+<p class="cap">Son conteos del archivo, sin ponderar.</p></section>
+}
+<section class="card pila3"><div class="entre"><h2>Variables</h2><span class="muted">@Format.Integer(Model.Found.Count) @(Model.Search.Length > 0 ? "encontradas" : "en total")</span></div>
+@if (Model.Found.Count == 0) { <p class="muted">Ninguna variable coincide con la búsqueda.</p> }
+else
+{
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 22%">Variable</th><th scope="col" style="width: 38%">Etiqueta</th><th scope="col" style="width: 12%">Tipo</th><th scope="col" class="n" style="width: 10%">Con respuesta</th><th scope="col" class="n" style="width: 8%">Vacíos</th><th scope="col" class="n" style="width: 10%">Valores distintos</th></tr></thead><tbody>
+@foreach (var v in Model.Found)
+{
+<tr class="@(v == Model.By ? "sel" : "")"><th scope="row" class="mono">@if (v.Personal) {@v.Name} else {<a href="@Go(false, v.Name)">@v.Name</a>}</th><td>@(v.Label == v.Name ? "" : v.Label)</td>
+@if (v.Personal) { <td colspan="4">@Ui.Badge("neutral", "Dato personal, no se muestra")</td> }
+else { <td>@Kind(v)</td><td class="n">@Format.Integer(v.Answered)</td><td class="n">@Format.Integer(Model.Cases - v.Answered)</td><td class="n">@Format.Integer(v.Distinct)</td> }
+</tr>
+}
+</tbody></table></div>
+}
+</section>
+}

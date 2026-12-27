@@ -7,11 +7,11 @@
     var labels = Model.State.Mapping.ToDictionary(m => m.Name, m => m.Label);
 }
 <div class="entre"><div class="pila gap4"><h1>Carga y validación</h1><p class="sub">Ola @wave. El archivo original se guarda sin cambios.</p></div>
-<div class="fila"><a class="btn sec" href="@root/separar">Separar en olas</a><a class="btn sec" href="@root/registros">Eliminar registros</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola?ola=@wave">Reemplazar ola</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola">Cargar otra ola</a><a class="btn" href="@root/mapeo">@(pending > 0 ? "Continuar al mapeo" : "Ver mapeo")</a></div></div>
+<div class="fila"><a class="btn sec" href="/estudios/@study.Id/base?fuente=ola-@Shell.Wave">Ver la base de datos</a><a class="btn sec" href="@root/separar">Elegir otra ola del archivo</a><a class="btn sec" href="@root/registros">Eliminar registros</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola?ola=@wave">Reemplazar ola</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola">Cargar otra ola</a><a class="btn" href="@root/mapeo">@(pending > 0 ? "Continuar al mapeo" : "Ver mapeo")</a></div></div>
 <partial name="~/Views/Studies/_Reread.cshtml" model="Model.State" />
 @if (Model.File.Select is null && r.Checks.Any(c => c is { Name: "Fechas fuera de la ola", Severity: "warning" }))
 {
-<div class="aviso warning"><strong>Este archivo tiene encuestas de otros meses, y todas se calculan como la ola @wave.</strong><span>Si junta varias olas, puede separarlas por una variable, como la que indica la ola, o por una fecha.</span><a class="btn sec mini" href="@root/separar">Separar en olas</a></div>
+<div class="aviso warning"><strong>Este archivo tiene encuestas de otros meses, y todas se calculan como la ola @wave.</strong><span>Si junta varias olas, puede elegir cuál procesar, por una variable o por una fecha, y descartar el resto.</span><a class="btn sec mini" href="@root/separar">Elegir la ola</a></div>
 }
 <div class="cols">
 <div class="pila3 c1">

@@ -60,7 +60,12 @@ public record RecordQuery(WaveSelection? Select, List<int> Drop, string? Id)
     public int Offset { get; init; }
     public int Limit { get; init; } = 50;
     public bool Every { get; init; }
+    public bool Codes { get; init; }
+    public int Most { get; init; } = 60;
 }
+public record DescribeQuery(WaveSelection? Select, List<int> Drop);
+public record VariableSummary(string Name, string Label, string Kind, int Options, bool Personal, int Answered, int Distinct, double? Low, double? High, double? Mean);
+public record DataSummary(int Cases, List<VariableSummary> Variables);
 public record RecordRow(int Row, string Id, List<string> Cells);
 public record RecordValue(string Value, string Label, int Cases);
 public record RecordPage(int InWave, int Total, List<RecordRow> Rows, List<RecordValue> Values, bool MoreValues, List<string> Unknown, List<int> Every);

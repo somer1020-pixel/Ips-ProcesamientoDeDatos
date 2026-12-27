@@ -79,7 +79,7 @@ function totp(key) {
   const study = page.url().match(/estudios\/([0-9a-f]+)/)[1], one = `/estudios/${study}/olas/2026-10`, two = `/estudios/${study}/olas/2026-11`;
 
   // Primera ola y mapeo
-  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', `${files}/ola-2026-10.sav`); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/mapeo/);
+  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', `${files}/ola-2026-10.sav`); await page.click('button:has-text("Cargar archivo")'); await page.waitForURL(/mapeo/);
   await check('06-mapeo');
   await page.click('text=Aprobar sugeridas desde 90%'); await page.waitForSelector('text=asociaciones aprobadas');
   await approveRest(one);
@@ -90,7 +90,7 @@ function totp(key) {
 
   // Segunda ola
   await page.goto(`${base}/estudios/${study}/nueva-ola`);
-  await page.fill('#mes', '2026-11'); await page.setInputFiles('#archivo', `${files}/ola-2026-11.sav`); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/2026-11\/carga/);
+  await page.fill('#mes', '2026-11'); await page.setInputFiles('#archivo', `${files}/ola-2026-11.sav`); await page.click('button:has-text("Cargar archivo")'); await page.waitForURL(/2026-11\/carga/);
   await check('10-carga-con-duplicados');
   await page.click('text=Conservar el primero'); await page.waitForSelector('text=Duplicados resueltos');
   await visit(`${two}/cambios`, '11-cambios');
@@ -159,9 +159,9 @@ function totp(key) {
   await page.click('button:has-text("Nuevo estudio")'); await page.fill('dialog[open] input[name=nombre]', 'Estudio de Dimensions'); await page.selectOption('dialog[open] #origen', 'MDD/DDF');
   await page.click('dialog[open] .btn:has-text("Crear estudio")'); await page.waitForURL(/nueva-ola/);
   const dimensions = `/estudios/${page.url().match(/estudios\/([0-9a-f]+)/)[1]}`;
-  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', [`${files}/ola-2026-10.mdd`]); await page.click('button:has-text("Cargar ola")'); await page.waitForSelector('text=Falta el archivo DDF');
+  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', [`${files}/ola-2026-10.mdd`]); await page.click('button:has-text("Cargar archivo")'); await page.waitForSelector('text=Falta el archivo DDF');
   await check('27-falta-el-ddf');
-  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', [`${files}/ola-2026-10.ddf`, `${files}/ola-2026-10.mdd`]); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/mapeo/);
+  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', [`${files}/ola-2026-10.ddf`, `${files}/ola-2026-10.mdd`]); await page.click('button:has-text("Cargar archivo")'); await page.waitForURL(/mapeo/);
   await page.click('text=Aprobar sugeridas desde 90%'); await page.waitForSelector('text=asociaciones aprobadas');
   await approveRest(`${dimensions}/olas/2026-10`);
   await visit(`${dimensions}/olas/2026-10/mapeo?variable=${encodeURIComponent('P4[{espera}].nota')}`, '28-dimensions-mapeo');
@@ -175,17 +175,25 @@ function totp(key) {
   await page.click('button:has-text("Nuevo estudio")'); await page.fill('dialog[open] input[name=nombre]', 'Estudio acumulado');
   await page.click('dialog[open] .btn:has-text("Crear estudio")'); await page.waitForURL(/nueva-ola/);
   const many = `/estudios/${page.url().match(/estudios\/([0-9a-f]+)/)[1]}`;
-  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', `${files}/acumulado.sav`); await page.check('text=El archivo junta varias olas'); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/separar/);
+  await page.setInputFiles('#archivo', `${files}/acumulado.sav`); await page.click('button:has-text("Cargar archivo")'); await page.waitForURL(/archivos\/\w+\/olas/); await page.waitForSelector('text=Marque la ola');
+  const choose = new URL(page.url()).pathname; assert.equal(await page.locator('[name=procesar]:checked').count(), 1, 'propone una sola ola');
   await check('31-separar-por-variable');
   await page.click('button:has-text("Por una fecha")'); await page.waitForSelector('#desde'); await page.selectOption('#variable', 'VISITA'); await page.fill('#desde', '2026-08-15'); await page.fill('#hasta', '2026-10-28'); await page.click('text=Ver olas'); await page.waitForURL(/variable=VISITA/);
   await page.waitForSelector('text=154 encuestas quedan fuera'); await page.fill('[name=termino] >> nth=0', '2026-08-20'); await page.click('text=Recalcular casos'); await page.waitForSelector('text=234 encuestas quedan fuera');
   await page.click('text=Agregar una ola'); await page.waitForFunction(() => document.querySelectorAll('[name=inicio]').length === 4); await check('32-separar-por-fecha');
   await page.click('button:has-text("Por una variable")'); await page.waitForSelector('text=septiembre 2026');
-  await page.click('form.card button:has-text("Separar en olas")'); await page.waitForSelector('text=separado en 3 olas: 899 casos'); await check('33-ola-separada');
+  await page.click('button:has-text("Procesar lo marcado")'); await page.waitForSelector('text=Ola 2026-10 procesada: 300 casos. El histórico tiene 1 ola.');
+  await visit(choose, '33-ola-en-historico'); await page.uncheck('[name=procesar] >> nth=1'); await page.check('[name=procesar] >> nth=0');
+  await page.click('button:has-text("Procesar lo marcado")'); await page.waitForSelector('text=Ola 2026-08 procesada: 299 casos. El histórico tiene 2 olas.');
   await approveRest(`${many}/olas/2026-10`);
   await visit(`${many}/cex`, '34-dashboard-separado');
   assert.ok((await page.innerText('main')).includes('63,2%'), 'Top 2 Box de octubre');
   await visit(`${many}/cex?ola=2026-08`, '35-dashboard-sin-pregunta');
+  // Ver la base cargada: registros, variables y valores.
+  await visit(`${many}/base`, '41-base-registros'); await page.selectOption('#fuente', { index: 2 }); await page.waitForSelector('text=900 registros');
+  await page.click('text=Más variables'); await page.waitForSelector('text=Variables 13 a');
+  await page.click('.seg >> text=Variables y valores'); await page.waitForSelector('text=Dato personal, no se muestra'); await page.click('main a:text-is("P2")'); await page.waitForSelector('#valores'); await check('42-base-valores');
+  await page.click('#valores a:text("Ver registros") >> nth=0'); await page.waitForSelector('text=encontrados'); await check('43-base-filtrada');
   // Eliminar registros con justificación y restaurarlos.
   await visit(`${many}/olas/2026-10/registros`, '37-registros');
   await page.selectOption('#variable', 'P2'); await page.waitForSelector('#valor'); await page.selectOption('#valor', '6'); await page.waitForSelector('text=Eliminar los 60 encontrados');
@@ -194,7 +202,7 @@ function totp(key) {
   await page.goto(`${base}${many}/cex`); await page.waitForLoadState('networkidle'); assert.ok((await page.innerText('main')).includes('57,1'), 'NPS sin los eliminados: 120 de 210');
   await page.goto(`${base}${many}/olas/2026-10/registros`); await page.click('button:has-text("Restaurar")'); await page.waitForSelector('text=60 registros vuelven');
   await page.setViewportSize({ width: 390, height: 844 });
-  await visit(`${many}/olas/2026-10/separar`, '36-movil-separar'); await visit(`${many}/olas/2026-10/registros`, '40-movil-registros');
+  await visit(choose, '36-movil-separar'); await visit(`${many}/base`, '44-movil-base'); await visit(`${many}/olas/2026-10/registros`, '40-movil-registros');
   for (const [url, name] of [[`${two}/mapeo?variable=P1`, '21-movil-mapeo'], [`/estudios/${study}/cex`, '22-movil-dashboard'], [`/estudios/${study}/nueva-ola`, '23-movil-nueva-ola'], [`${two}/ponderacion`, '24-movil-peso']]) await visit(url, name);
   await browser.close();
   if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

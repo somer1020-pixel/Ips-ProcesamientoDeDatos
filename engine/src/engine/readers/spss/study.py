@@ -129,6 +129,10 @@ def find_records(study: str, file: str, q: records.RecordsRequest) -> dict[str, 
     return records.find(_cases(study, file), _meta(study, file), q)
 
 
+def describe(study: str, file: str, q: records.Scope) -> dict[str, Any]:
+    return records.describe(_cases(study, file), _meta(study, file), q)
+
+
 def _meta(study: str, file: str) -> dict[str, dict[str, Any]]:
     return {v["name"]: v for v in _structure(study, file)["variables"]}
 

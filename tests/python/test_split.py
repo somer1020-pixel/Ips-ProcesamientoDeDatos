@@ -145,3 +145,22 @@ def test_un_mes_sin_año_no_se_adivina():
     base = dict(personal=False, empty=False, low=None, options=[], label="")
     p = split.preview(df, [base | dict(name="MES", kind="num", distinct=2), base | dict(name="FECHA", kind="date", distinct=0)], split.PreviewRequest(variable="MES"))
     assert [(g["value"], g["wave"], g["guessed"]) for g in p["groups"]] == [("7", "202607", True), ("6", None, False)]
+
+
+def test_variables_y_valores_de_la_base(api):
+    whole = api.post(f"{URL}/variables", json={}).json()
+    found = {v["name"]: v for v in whole["variables"]}
+    assert whole["cases"] == 900 and found["OLA"]["answered"] == 899 and found["OLA"]["distinct"] == 3
+    assert found["FONO"]["personal"] and found["FONO"]["answered"] == 0
+    wave = api.post(f"{URL}/variables", json=dict(select=dict(variable="OLA", values=["Medición AGOSTO 2026"]), drop=[0])).json()
+    assert wave["cases"] == 298 and next(v for v in wave["variables"] if v["name"] == "P1")["answered"] == 0
+    # Una nota tiene promedio; un código de categoría, no.
+    assert found["P2"]["mean"] is None or found["P2"]["low"] <= found["P2"]["mean"] <= found["P2"]["high"]
+    assert found["D2"]["mean"] is None
+    label, code = (api.post(f"{URL}/records", json=dict(columns=["D2"], limit=1, codes=c)).json()["rows"][0]["cells"][0] for c in (False, True))
+    assert (label, code) == ("Norte", "1")
+    # Un teléfono escrito en un comentario no sale ni como valor, y el valor tapado sirve para filtrar.
+    values = api.post(f"{URL}/records", json=dict(variable="COMENT")).json()["values"]
+    hidden = next(v for v in values if "[dato personal]" in v["value"])
+    assert not any(ch.isdigit() for v in values for ch in v["value"])
+    assert api.post(f"{URL}/records", json=dict(variable="COMENT", value=hidden["value"], limit=0)).json()["total"] == hidden["cases"]

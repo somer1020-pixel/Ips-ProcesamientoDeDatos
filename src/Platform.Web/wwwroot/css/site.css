@@ -171,3 +171,13 @@ body{margin:0}
   .lado .menu a,.app .lado .menu a{white-space:nowrap;padding:5px 12px;border:1px solid var(--border);border-radius:999px;font-size:13px}
   .lado .menu a[data-activo=si]{border-color:var(--teal);box-shadow:none}
 }
+/* Base de datos: columnas al ancho de su contenido y la primera siempre a la vista */
+.seg a.btn{border:0;border-radius:0;border-right:1px solid var(--border);color:var(--ink);font-weight:400}
+.seg a.btn:last-child{border-right:0}
+.seg a.btn[aria-current]{background:var(--teal-50);font-weight:600;box-shadow:inset 0 -2px 0 var(--teal)}
+.t.datos{width:max-content;min-width:100%;overflow:visible}
+.t.datos th,.t.datos td{max-width:260px;vertical-align:top;overflow-wrap:anywhere}
+.t.datos thead th{text-transform:none;letter-spacing:0}
+.t.datos thead th span{display:block;font-weight:400;min-width:110px}
+.t.datos th:first-child{position:sticky;left:0;z-index:1;background:var(--surface-200)}
+.t.datos thead th:first-child{background:var(--neutral-50)}

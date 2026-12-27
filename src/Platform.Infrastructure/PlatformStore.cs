@@ -53,6 +53,10 @@ public sealed class StudyState
     public List<WaveFile> Files { get; set; } = [];
     public List<DefinitionChange> AppliedChanges { get; set; } = [];
     public List<Removal> Removals { get; set; } = [];
+    /// <summary>Archivos leídos que todavía no aportan ninguna ola: falta elegir cuál se procesa.</summary>
+    public List<WaveFile> Waiting { get; set; } = [];
+    /// <summary>Un archivo del estudio, procesado o en espera.</summary>
+    public WaveFile? Source(string file) => Waiting.Concat(Files).FirstOrDefault(f => f.FileId == file);
     public List<int> Removed(string file) => [.. Removals.Where(r => r.Active && r.FileId == file).SelectMany(r => r.Rows).Distinct().Order()];
     /// <summary>Lo que falta en el mapeo para calcular, según el motor.</summary>
     public List<string> Problems { get; set; } = [];
