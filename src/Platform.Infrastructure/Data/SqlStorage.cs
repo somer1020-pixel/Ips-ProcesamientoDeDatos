@@ -185,26 +185,30 @@ public sealed class SqlStorage(IDbContextFactory<PlatformDb> factory, string roo
 
     public bool CanConnect() { using var db = factory.CreateDbContext(); return db.Database.CanConnect(); }
 
-    /// <summary>Guarda el original tal como llegó y calcula su huella mientras lo recibe.</summary>
-    public async Task<(string FileId, string Sha256, long Size)> SaveOriginal(string study, string extension, Stream content, CancellationToken ct)
+    /// <summary>Guarda el original tal como llegó y calcula su huella mientras lo recibe. Un par MDD y DDF comparte carpeta y huella.</summary>
+    public async Task<(string FileId, string Sha256, long Size)> SaveOriginal(string study, IReadOnlyList<OriginalFile> files, CancellationToken ct)
     {
         var id = PlatformStore.NewId();
         var folder = Directory.CreateDirectory(Path.Combine(root, "studies", study, "files", id)).FullName;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long size = 0;
-        var path = Path.Combine(folder, "original" + extension);
         try
         {
-            await using (var file = new FileStream(path, FileMode.CreateNew))
+            var buffer = new byte[1 << 17];
+            foreach (var original in files)
             {
-                var buffer = new byte[1 << 17];
-                for (int n; (n = await content.ReadAsync(buffer, ct)) > 0; size += n)
+                var path = Path.Combine(folder, "original" + original.Extension);
+                await using (var content = original.Open())
+                await using (var file = new FileStream(path, FileMode.CreateNew))
                 {
-                    hash.AppendData(buffer, 0, n);
-                    await file.WriteAsync(buffer.AsMemory(0, n), ct);
+                    for (int n; (n = await content.ReadAsync(buffer, ct)) > 0; size += n)
+                    {
+                        hash.AppendData(buffer, 0, n);
+                        await file.WriteAsync(buffer.AsMemory(0, n), ct);
+                    }
                 }
+                File.SetAttributes(path, FileAttributes.ReadOnly);
             }
-            File.SetAttributes(path, FileAttributes.ReadOnly);
             return (id, Convert.ToHexStringLower(hash.GetHashAndReset()), size);
         }
         catch { DeleteOriginal(study, id); throw; }

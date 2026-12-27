@@ -89,7 +89,7 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
             found[best[1]["name"]] = concept, min(best[0], 95), best[1]["label"]
     groups: dict[tuple, list[dict[str, Any]]] = {}
     for v in usable:
-        if v["name"] not in taken and _fits("scale", v) and (b := battery(v["name"])):
+        if v["name"] not in taken and _fits("scale", v) and (b := v.get("battery") or battery(v["name"])):
             groups.setdefault((b, v["low"], v["high"]), []).append(v)
     room = MAX_ATTRIBUTES
     for members in groups.values():
@@ -102,5 +102,5 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
         concept, confidence, alias = found.get(v["name"], (None, 0, v["label"]))
         low, high = (0, 10) if concept == "cex.nps" and v["high"] == 10 else (v["low"], v["high"])
         out.append(dict(name=v["name"], label=v["label"], alias=alias, concept=concept, confidence=confidence, low=low, high=high,
-                        kind=v["kind"], options=v["options"], suspects=v.get("suspects", []), personal=v["personal"], empty=v["empty"], battery=battery(v["name"]) or ""))
+                        kind=v["kind"], options=v["options"], suspects=v.get("suspects", []), personal=v["personal"], empty=v["empty"], battery=v.get("battery") or battery(v["name"]) or ""))
     return out

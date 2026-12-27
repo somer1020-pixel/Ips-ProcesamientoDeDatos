@@ -93,14 +93,17 @@ public sealed partial class RealTests : IAsyncLifetime
         return (b, key);
     }
 
-    private static async Task<string> Upload(Browser b, string study, string month, string file, bool replace = false)
+    private static async Task<string> Upload(Browser b, string study, string month, string file, bool replace = false, string? second = null)
     {
         var page = $"/estudios/{study}/nueva-ola";
         using var form = new MultipartFormDataContent { { new StringContent(await b.TokenOf(page)), "__RequestVerificationToken" }, { new StringContent(month), "mes" } };
         if (replace) form.Add(new StringContent("true"), "reemplazar");
-        var content = new ByteArrayContent(await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        form.Add(content, "archivo", Path.GetFileName(file));
+        foreach (var f in new[] { file, second }.OfType<string>())
+        {
+            var content = new ByteArrayContent(await File.ReadAllBytesAsync(f, TestContext.Current.CancellationToken));
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            form.Add(content, "archivo", Path.GetFileName(f));
+        }
         var r = await b.Http.PostAsync(page, form, TestContext.Current.CancellationToken);
         Assert.True(r.IsSuccessStatusCode, $"{(int)r.StatusCode}");
         return WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -119,6 +122,48 @@ public sealed partial class RealTests : IAsyncLifetime
         var web = Path.Combine(Engine.Root, "src/Platform.Web");
         var files = Directory.EnumerateFiles(Path.Combine(web, "Controllers"), "*.cs").Concat(Directory.EnumerateFiles(Path.Combine(web, "Views"), "*.cshtml", SearchOption.AllDirectories));
         Assert.DoesNotContain(files, f => File.ReadAllText(f) is var t && (t.Contains("PlatformDb") || t.Contains("SqlStorage")));
+    }
+
+    [Fact]
+    public async Task Un_estudio_de_Dimensions_se_carga_desde_su_MDD_y_su_DDF()
+    {
+        Assert.SkipWhen(Server is null, "Defina PDD_SQL con la conexión a un SQL Server de pruebas.");
+        var files = Path.Combine(_root, "origen");
+        using (var p = System.Diagnostics.Process.Start(Engine.Python, [Path.Combine(Engine.Root, "tests/fixtures/crear_dimensions.py"), files])) { await p.WaitForExitAsync(TestContext.Current.CancellationToken); Assert.Equal(0, p.ExitCode); }
+        string mdd = Path.Combine(files, "ola-2026-10.mdd"), ddf = Path.Combine(files, "ola-2026-10.ddf");
+        await using var app = new RealApp(Connection, _root);
+        await app.WaitEngine();
+        Assert.Null(await app.Services.GetRequiredService<AccountDirectory>().CreateFirst(Admin, "Persona de Prueba", Password));
+        var (admin, _) = await Enroll(app, Admin, Password);
+        var store = app.Services.GetRequiredService<PlatformStore>();
+        await Send(admin, "/administracion", "/administracion/clientes", new() { ["nombre"] = "Cliente inventado" });
+        await Send(admin, "/estudios", "/estudios", new() { ["nombre"] = "Dimensions", ["cliente"] = store.Clients[0].Id, ["modulo"] = "CEX", ["origen"] = "MDD/DDF" });
+        var user = store.Users.Single();
+        Study Study() => store.StudiesFor(user).Single();
+        var id = Study().Id;
+
+        Assert.Contains("Falta el archivo DDF", await Upload(admin, id, "2026-10", mdd));
+        Assert.Contains("nombres distintos", await Upload(admin, id, "2026-10", mdd, second: Path.Combine(files, "ola-2026-11.ddf")));
+        var fake = Path.Combine(files, "falso", "ola-2026-10.ddf");
+        Directory.CreateDirectory(Path.GetDirectoryName(fake)!);
+        await File.WriteAllTextAsync(fake, "esto no es una base de casos", TestContext.Current.CancellationToken);
+        Assert.Contains("DDF de Dimensions", await Upload(admin, id, "2026-10", mdd, second: fake));
+        Assert.Empty(store.State(Study()).Files);
+        Assert.Contains("300 casos", await Upload(admin, id, "2026-10", ddf, second: mdd));
+        // El orden en que se eligen los archivos no cambia la huella.
+        Assert.Contains("huella es idéntica", await Upload(admin, id, "2026-09", mdd, second: ddf));
+
+        var page = $"/estudios/{id}/olas/2026-10/mapeo";
+        await Send(admin, page, page + "/aprobar-sugeridas", []);
+        foreach (var m in store.State(Study()).Mapping.Where(m => m.Status == MappingStatus.Suggested).ToList())
+            await Send(admin, page, page + "-real", new() { ["variable"] = m.Name, ["decision"] = "aprobar", ["concepto"] = m.Concept!, ["nombre"] = m.Alias, ["escala"] = m.Scale ?? "", ["especiales"] = m.Special });
+        Assert.Empty(store.Blockers(Study()));
+        Assert.Contains("El tiempo de espera", await admin.Html($"{page}?variable={Uri.EscapeDataString("P4[{espera}].nota")}"));
+        // Las mismas cifras que el SPSS con los mismos casos.
+        var dashboard = await admin.Html($"/estudios/{id}/cex");
+        Assert.Contains("63,2%", dashboard);
+        Assert.Contains("22,2", dashboard);
+        Assert.Contains("Correspondencia MDD y DDF", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
     }
 
     [Fact]

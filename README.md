@@ -4,7 +4,7 @@ Aplicación web para procesar y analizar estudios de experiencia de clientes (CE
 
 Funciona de dos maneras:
 
-- **Casos reales:** estudios CEX desde SPSS, con SQL Server y cuentas individuales. Empieza vacía.
+- **Casos reales:** estudios CEX desde SPSS o desde MDD + DDF de Dimensions, con SQL Server y cuentas individuales. Empieza vacía.
 - **Demostración:** estudios CEX y BHT con datos sintéticos, en memoria.
 
 > Nunca suba archivos de encuestas a este repositorio: es público. Cárguelos solo en la aplicación.
@@ -15,7 +15,7 @@ Funciona de dos maneras:
 2. Abra `ProcesamientoDeDatos.slnx` en Visual Studio y elija `Platform.Web` como proyecto de inicio.
 3. En la lista junto al botón de iniciar, elija **Casos reales (este equipo)** y pulse F5. La primera vez el motor descarga sus componentes y puede tardar unos minutos.
 4. Cree la cuenta de administración y configure el segundo factor con una aplicación de autenticación.
-5. En Administración, cree un cliente. En Estudios, cree el estudio y cargue su primera ola `.sav` o `.zsav`.
+5. En Administración, cree un cliente. En Estudios, cree el estudio y cargue su primera ola: un `.sav` o `.zsav`, o el `.mdd` y el `.ddf` juntos.
 6. En Mapeo, apruebe o corrija cada sugerencia. Cuando no queda ninguna pendiente, el dashboard, las tablas, los drivers y los entregables usan sus casos.
 
 Los datos quedan en `%LOCALAPPDATA%\ProcesamientoDeDatos` y en la base LocalDB `ProcesamientoDeDatos` de su equipo.
@@ -61,7 +61,7 @@ En la demostración, las decisiones se guardan en memoria: al reiniciar la aplic
 | `src/Platform.Web` | ASP.NET Core MVC, Razor, HTMX y ECharts |
 | `src/Platform.Domain`, `Platform.Contracts`, `Platform.Infrastructure` | Dominio, contratos, SQL Server, cuentas y conexión con el motor |
 | `src/Platform.Jobs` | Ejecutor de trabajos largos |
-| `src/Platform.DimensionsReader` | Lector MDD/DDF, lector falso y comparador de frecuencias |
+| `src/Platform.DimensionsReader` | Lector MDD/DDF con Dimensions instalado, lector falso y comparador de frecuencias. La aplicación no lo usa |
 | `engine` | Motor de cálculo en Python: única fuente de los indicadores |
 | `tests` | Pruebas de Python, .NET y navegador |
 | `docs/design` | Diseño, mockups y [README-handoff](docs/design/README-handoff.md) |
@@ -89,13 +89,15 @@ node tests/e2e/recorrido.cjs
 ```
 
 ```bash
-engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && node tests/e2e/recorrido-real.cjs /tmp/olas
+engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && engine/.venv/bin/python tests/fixtures/crear_dimensions.py /tmp/olas && node tests/e2e/recorrido-real.cjs /tmp/olas
 ```
 
 ## Qué falta
 
 - **Resultados de referencia:** los cálculos se probaron contra casos hechos a mano, no contra tablas de la empresa. Compare un estudio conocido antes de entregar resultados.
-- **Casos reales de BHT y archivos MDD/DDF:** todavía solo en la demostración.
+- **Archivos MDD/DDF de la empresa:** el lector se probó con archivos inventados que siguen el formato documentado, no con archivos generados por Dimensions. Compare las frecuencias del primer estudio con las de Dimensions antes de publicarlo.
+- **Archivos .dzf y tablas DDF con más de 2000 columnas:** no se leen. Exporte un `.ddf`, con menos variables si hace falta.
+- **Casos reales de BHT:** todavía solo en la demostración.
 - **Trabajos en segundo plano:** la cola vive en memoria. Si la aplicación se reinicia, hay que pedir de nuevo el trabajo en curso. Los entregables ya generados se conservan.
 - **Una sola instancia:** no admite varios servidores a la vez.
 - **Salida SPSS:** pendiente de confirmar los términos de uso del módulo SPSS I/O.
@@ -103,9 +105,18 @@ engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && node tests/e2e/
 - **Conversión entre escalas:** si una pregunta cambia de escala, la serie se corta. No hay fórmula de conversión definida.
 - **Retención y respaldos:** se configuran fuera de la aplicación, según lo que decida la empresa.
 
-### Comprobar el lector de Dimensions
+### Cómo se lee un MDD + DDF
 
-`DimensionsCaseReader` no se ha probado: necesita Windows x64 y una licencia de Dimensions. En ese equipo:
+La aplicación lee los dos archivos directamente; no necesita Dimensions ni licencia.
+
+- Cada iteración de una grilla o loop es una variable: `P4[{espera}].nota`.
+- Cada categoría de una pregunta múltiple es una variable No/Sí: `P6{cuenta}`.
+- El código de una categoría sale del número escrito en su etiqueta, su nombre, su propiedad de valor o su factor, en ese orden. Si no hay números, la variable queda como texto. Revise las escalas en Mapeo.
+- Las entrevistas incompletas o de prueba entran al cálculo, con una advertencia en Carga y validación.
+
+### Comparar con Dimensions instalado
+
+`Platform.DimensionsReader` lee con los componentes de Dimensions y sirve para contrastar. No se ha probado: necesita Windows x64 y una licencia. En ese equipo:
 
 ```powershell
 dotnet run --project src/Platform.DimensionsReader -- leer --mdd estudio.mdd --ddf estudio.ddf --salida lectura

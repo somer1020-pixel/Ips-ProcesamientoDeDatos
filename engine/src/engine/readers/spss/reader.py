@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,70 @@ def is_personal(name: str, label: str, column: pl.Series, labeled: bool) -> bool
     return len(sample) >= 5 and sum(bool(ONLY_CONTACT.fullmatch(v.strip())) for v in sample) > .2 * len(sample)
 
 
+def describe(name: str, label: str, column: pl.Series, labels: dict[Any, str], ranges: Sequence[tuple] = (), states: dict[Any, str] | None = None,
+             battery: str | None = None) -> tuple[dict[str, Any], pl.Series | None]:
+    """Estructura de una variable y su columna limpia. `states`: valores que el origen ya declara como «no responde» o «no aplica». Sin columna si es un dato personal."""
+    temporal = column.dtype.is_temporal()
+    info: dict[str, Any] = dict(name=name, label=label, personal=False, kind="text", low=None, high=None, options=[], missing=[], empty=False)
+    if battery:
+        info["battery"] = battery
+    if temporal:
+        info["kind"], column = "date", _iso(column)
+    elif column.dtype == pl.String:
+        column = column.str.strip_chars()
+        column = pl.select(pl.when(column == "").then(None).otherwise(column)).to_series().alias(name)
+    else:
+        column = column.cast(pl.Float64).fill_nan(None)
+        info["kind"] = "num"
+    info["empty"] = column.null_count() == len(column)
+    if not temporal and is_personal(name, label, column, bool(labels)):
+        info["personal"] = True
+        return info, None
+    values = [v for v in column.unique().drop_nulls().to_list()] if not temporal else []
+
+    def missing_state(v: Any) -> str | None:
+        text = (states or {}).get(v) or (special(labels[v]) if v in labels else None)
+        if text:
+            return text
+        try:
+            return "no_answer" if any(lo <= v <= hi for lo, hi in ranges) else None
+        except TypeError:
+            return None
+
+    everything = sorted({*values, *labels}, key=lambda v: (isinstance(v, str), v)) if len(values) <= 2000 else []
+    found = {v: s for v in everything if (s := missing_state(v))}
+    info["missing"] = [[code(v), s] for v, s in found.items()]
+    info["ranges"] = [r for r in ranges if all(isinstance(x, int | float) for x in r)]
+    valid = [v for v in everything if v not in found]
+    if valid and len(valid) <= MAX_OPTIONS:
+        info["options"] = [[code(v), labels.get(v, code(v))] for v in valid]
+    if info["kind"] == "num" and valid:
+        scale = detect_scale(valid)
+        suspects = [v for v in valid if v < 0 or v in SPECIAL_CODES]
+        if not scale and suspects:  # «99» sin etiqueta especial: se propone como «no responde», no se aplica solo
+            scale = detect_scale([v for v in valid if v not in suspects])
+            info["suspects"] = [code(v) for v in suspects] if scale else []
+        if scale:
+            info["low"], info["high"] = scale
+    info["labeled"] = bool(labels)
+    info["distinct"] = len(values)
+    return info, column.alias(name)
+
+
+def save(folder: Path, cases: int, variables: list[dict[str, Any]], columns: list[pl.Series], **more: Any) -> dict[str, Any]:
+    """Escribe los casos y la estructura; cada archivo aparece completo o no aparece."""
+    if not columns:
+        raise ValueError("El archivo no tiene variables utilizables.")
+    folder.mkdir(parents=True, exist_ok=True)
+    structure = dict(cases=cases, variables=variables, **more)
+    for path, write in ((folder / "responses.parquet", lambda p: pl.DataFrame(columns).write_parquet(p)),
+                        (folder / "meta.json", lambda p: p.write_text(json.dumps(structure, ensure_ascii=False, default=str), "utf-8"))):
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        write(temporary)
+        temporary.replace(path)
+    return structure
+
+
 def read(original: Path, folder: Path) -> dict[str, Any]:
     """Convierte el archivo original, que no se modifica. Devuelve la estructura."""
     try:
@@ -76,65 +141,13 @@ def read(original: Path, folder: Path) -> dict[str, Any]:
     variables: list[dict[str, Any]] = []
     columns: list[pl.Series] = []
     for name in df.columns:
-        column = df[name]
-        label = (meta.column_names_to_labels.get(name) or name).strip()
         labels = {k: str(v).strip() for k, v in (meta.variable_value_labels.get(name) or {}).items()}
         ranges = [(r["lo"], r["hi"]) for r in (meta.missing_ranges or {}).get(name, [])]
-        temporal = column.dtype.is_temporal()
-        info: dict[str, Any] = dict(name=name, label=label, personal=False, kind="text", low=None, high=None, options=[], missing=[], empty=False)
-        if temporal:
-            info["kind"], column = "date", _iso(column)
-        elif column.dtype == pl.String:
-            column = column.str.strip_chars()
-            column = pl.select(pl.when(column == "").then(None).otherwise(column)).to_series().alias(name)
-        else:
-            column = column.cast(pl.Float64).fill_nan(None)
-            info["kind"] = "num"
-        info["empty"] = column.null_count() == len(column)
-        if not temporal and is_personal(name, label, column, bool(labels)):
-            info["personal"] = True
-            variables.append(info)
-            continue
-        values = [v for v in column.unique().drop_nulls().to_list()] if not temporal else []
-
-        def missing_state(v: Any) -> str | None:
-            text = special(labels[v]) if v in labels else None
-            if text:
-                return text
-            try:
-                return "no_answer" if any(lo <= v <= hi for lo, hi in ranges) else None
-            except TypeError:
-                return None
-
-        everything = sorted({*values, *labels}, key=lambda v: (isinstance(v, str), v)) if len(values) <= 2000 else []
-        states = {v: s for v in everything if (s := missing_state(v))}
-        info["missing"] = [[code(v), s] for v, s in states.items()]
-        info["ranges"] = [r for r in ranges if all(isinstance(x, int | float) for x in r)]
-        valid = [v for v in everything if v not in states]
-        if valid and len(valid) <= MAX_OPTIONS:
-            info["options"] = [[code(v), labels.get(v, code(v))] for v in valid]
-        if info["kind"] == "num" and valid:
-            scale = detect_scale(valid)
-            suspects = [v for v in valid if v < 0 or v in SPECIAL_CODES]
-            if not scale and suspects:  # «99» sin etiqueta especial: se propone como «no responde», no se aplica solo
-                scale = detect_scale([v for v in valid if v not in suspects])
-                info["suspects"] = [code(v) for v in suspects] if scale else []
-            if scale:
-                info["low"], info["high"] = scale
-        info["labeled"] = bool(labels)
-        info["distinct"] = len(values)
+        info, column = describe(name, (meta.column_names_to_labels.get(name) or name).strip(), df[name], labels, ranges)
         variables.append(info)
-        columns.append(column.alias(name))
-    if not columns:
-        raise ValueError("El archivo no tiene variables utilizables.")
-    folder.mkdir(parents=True, exist_ok=True)
-    structure = dict(cases=df.height, variables=variables, multiple_sets=len(meta.mr_sets or {}))
-    for path, write in ((folder / "responses.parquet", lambda p: pl.DataFrame(columns).write_parquet(p)),
-                        (folder / "meta.json", lambda p: p.write_text(json.dumps(structure, ensure_ascii=False, default=str), "utf-8"))):
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        write(temporary)
-        temporary.replace(path)
-    return structure
+        if column is not None:
+            columns.append(column)
+    return save(folder, df.height, variables, columns, multiple_sets=len(meta.mr_sets or {}))
 
 
-__all__ = ["MAX_OPTIONS", "code", "detect_scale", "read", "special", "whole"]
+__all__ = ["MAX_OPTIONS", "code", "describe", "detect_scale", "read", "save", "special", "whole"]

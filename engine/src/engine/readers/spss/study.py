@@ -20,6 +20,7 @@ from ...core.bases import effective_base
 from ...core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ...core.study import SCALE7, SCALE_NPS, Attribute, Cut, Dataset, Variable
 from ...core.waves import compare_questionnaires
+from ..dimensions import reader as dimensions
 from . import reader
 from .suggest import COLUMNS, CONCEPTS, MAX_ATTRIBUTES, SCALES, suggest
 
@@ -86,9 +87,12 @@ def file_folder(study: str, file: str) -> Path:
 def import_file(study: str, file: str) -> dict[str, Any]:
     folder = file_folder(study, file)
     original = next((p for p in (folder / "original.sav", folder / "original.zsav") if p.exists()), None)
-    if original is None:
+    if original is not None:
+        structure = reader.read(original, folder)
+    elif (folder / "original.mdd").exists() and (folder / "original.ddf").exists():
+        structure = dimensions.read(folder / "original.mdd", folder / "original.ddf", folder)
+    else:
         raise ValueError("No se encontró el archivo original.")
-    structure = reader.read(original, folder)
     return dict(cases=structure["cases"], concepts=CONCEPTS, variables=suggest(structure["variables"]))
 
 
@@ -96,15 +100,19 @@ def delete_file(study: str, file: str) -> None:
     folder = file_folder(study, file)
     if folder.exists():
         shutil.rmtree(folder)
-    _meta.cache_clear()
+    _structure.cache_clear()
 
 
 @lru_cache(maxsize=64)
-def _meta(study: str, file: str) -> dict[str, dict[str, Any]]:
+def _structure(study: str, file: str) -> dict[str, Any]:
     path = file_folder(study, file) / "meta.json"
     if not path.exists():
         raise ValueError("Los casos de una ola ya no están disponibles.")
-    return {v["name"]: v for v in json.loads(path.read_text("utf-8"))["variables"]}
+    return json.loads(path.read_text("utf-8"))
+
+
+def _meta(study: str, file: str) -> dict[str, dict[str, Any]]:
+    return {v["name"]: v for v in _structure(study, file)["variables"]}
 
 
 class Source:
@@ -114,6 +122,7 @@ class Source:
         self.wave, self.item = item.wave, item
         self.meta = dict(_meta(study, item.file))
         self.df = pl.read_parquet(file_folder(study, item.file) / "responses.parquet")
+        self.notes: list[list[str]] = _structure(study, item.file).get("notes", [])
         self.hidden: set[str] = set()
         self.recodes: dict[str, dict[str, str]] = {}
         for c in sorted(definition.changes, key=lambda c: c.wave):
@@ -301,7 +310,7 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
             personal=[m["name"] for m in s.meta.values() if m["personal"]],
             dates_outside=sum(not d.startswith(month) for d in dates), has_date=bool(dates), variables=len(s.meta), no_answer=states[NO_ANSWER],
             missing=[v.name for v in [*single.values(), *attributes] if v.name not in s.meta],
-            texts=int(bool(text and s.has(text))), effective=effective_base(frame["weight"].to_numpy()))
+            texts=int(bool(text and s.has(text))), notes=s.notes, effective=effective_base(frame["weight"].to_numpy()))
     ds = Dataset(key=f"r{study}.{version}", module="CEX", waves=[s.wave for s in sources], responses=pl.concat(frames), synthetic=False, cuts=cuts,
                  attributes=shown, options=options, variables=variables, has_text=text is not None, has_weight=weight is not None)
     for name in ("cex.satisfaction_overall", "cex.nps", "cex.ces"):
@@ -366,6 +375,8 @@ def validation(report: dict[str, Any], wave: str, previous: int | None, miles: C
     if r["has_date"]:
         add("Fechas fuera de la ola", f"{miles(r['dates_outside'])} encuestas fuera de {wave[:4]}-{wave[4:]}" if r["dates_outside"] else "0 casos", "warning" if r["dates_outside"] else "ok")
     add("Datos personales", f"{listing(r['personal'])}: no se copian al cálculo ni a las salidas" if r["personal"] else "No se detectaron. Revise que ninguna variable identifique personas", "ok" if r["personal"] else "warning")
+    for note in r["notes"]:
+        add(*note)
     if previous:
         change = 100 * (r["cases"] - previous) / previous
         add("Diferencias con la ola anterior", f"Casos: {miles(r['cases'])} frente a {miles(previous)}", "warning" if abs(change) > 10 else "ok")

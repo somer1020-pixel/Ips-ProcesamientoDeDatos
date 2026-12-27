@@ -1,5 +1,5 @@
 // Recorrido en navegador con casos reales, desde una base vacía: primera cuenta, cliente, estudio, dos olas SPSS inventadas y entregables.
-// Uso: node tests/e2e/recorrido-real.cjs carpeta-con-las-olas [carpeta-de-capturas]     (las olas se crean con tests/fixtures/crear_sav.py)
+// Uso: node tests/e2e/recorrido-real.cjs carpeta-con-las-olas [carpeta-de-capturas]     (las olas se crean con crear_sav.py y crear_dimensions.py, en tests/fixtures)
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -45,6 +45,16 @@ function totp(key) {
   }
   const visit = async (url, name) => { assert.equal((await page.goto(base + url)).status(), 200, url); await check(name); };
 
+  const approveRest = async (wave) => {
+    for (let i = 0; i < 20; i++) {
+      await page.goto(`${base}${wave}/mapeo?estado=Suggested`); await page.waitForLoadState('networkidle');
+      if (!(await page.locator('tbody th.mono').count())) break;
+      const group = page.locator('button[value=bateria]');
+      await ((await group.count()) ? group : page.locator('button[value=aprobar]')).click();
+      await page.waitForLoadState('networkidle'); await page.waitForTimeout(300);
+    }
+  };
+
   // Cuenta
   await page.goto(base + '/ingresar'); await page.waitForURL(/configurar/);
   await check('01-configurar');
@@ -70,13 +80,7 @@ function totp(key) {
   await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', `${files}/ola-2026-10.sav`); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/mapeo/);
   await check('06-mapeo');
   await page.click('text=Aprobar sugeridas desde 90%'); await page.waitForSelector('text=asociaciones aprobadas');
-  for (let i = 0; i < 20; i++) {
-    await page.goto(`${base}${one}/mapeo?estado=Suggested`); await page.waitForLoadState('networkidle');
-    if (!(await page.locator('tbody th.mono').count())) break;
-    const group = page.locator('button[value=bateria]');
-    await ((await group.count()) ? group : page.locator('button[value=aprobar]')).click();
-    await page.waitForLoadState('networkidle'); await page.waitForTimeout(300);
-  }
+  await approveRest(one);
   await visit(`${one}/mapeo?variable=P1`, '07-mapeo-listo');
   await visit(`${one}/carga`, '08-carga');
   await visit(`/estudios/${study}/cex`, '09-dashboard-una-ola');
@@ -147,6 +151,21 @@ function totp(key) {
   const stranger = await account('Cliente Ajeno', 'ajeno@prueba.invalid', 'Cliente', 'Otro cliente');
   assert.ok(!(await stranger.innerText('body')).includes('Experiencia de atención'), 'otro cliente no ve la publicación');
   assert.equal((await stranger.goto(base + dashboard)).status(), 404, 'otro cliente recibe 404');
+
+  // Un estudio de Dimensions con los mismos casos: MDD y DDF juntos.
+  await page.goto(base + '/estudios');
+  await page.click('button:has-text("Nuevo estudio")'); await page.fill('dialog[open] input[name=nombre]', 'Estudio de Dimensions'); await page.selectOption('dialog[open] #origen', 'MDD/DDF');
+  await page.click('dialog[open] .btn:has-text("Crear estudio")'); await page.waitForURL(/nueva-ola/);
+  const dimensions = `/estudios/${page.url().match(/estudios\/([0-9a-f]+)/)[1]}`;
+  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', [`${files}/ola-2026-10.mdd`]); await page.click('button:has-text("Cargar ola")'); await page.waitForSelector('text=Falta el archivo DDF');
+  await check('27-falta-el-ddf');
+  await page.fill('#mes', '2026-10'); await page.setInputFiles('#archivo', [`${files}/ola-2026-10.ddf`, `${files}/ola-2026-10.mdd`]); await page.click('button:has-text("Cargar ola")'); await page.waitForURL(/mapeo/);
+  await page.click('text=Aprobar sugeridas desde 90%'); await page.waitForSelector('text=asociaciones aprobadas');
+  await approveRest(`${dimensions}/olas/2026-10`);
+  await visit(`${dimensions}/olas/2026-10/mapeo?variable=${encodeURIComponent('P4[{espera}].nota')}`, '28-dimensions-mapeo');
+  await visit(`${dimensions}/olas/2026-10/carga`, '29-dimensions-carga');
+  await visit(`${dimensions}/cex`, '30-dimensions-dashboard');
+  assert.ok((await page.innerText('main')).includes('63,2%'), 'mismo Top 2 Box que en SPSS');
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [url, name] of [[`${two}/mapeo?variable=P1`, '21-movil-mapeo'], [`/estudios/${study}/cex`, '22-movil-dashboard'], [`/estudios/${study}/nueva-ola`, '23-movil-nueva-ola'], [`${two}/ponderacion`, '24-movil-peso']]) await visit(url, name);
   await browser.close();

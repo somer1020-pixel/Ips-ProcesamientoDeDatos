@@ -4,8 +4,8 @@ Documento de traspaso del diseño a Claude Code Web. Describe qué hace cada pan
 
 | | |
 |---|---|
-| Versión del handoff | 2.0.0 |
-| Fecha | 26-12-2026 |
+| Versión del handoff | 2.1.0 |
+| Fecha | 27-12-2026 |
 | Diseño | Lienzo «Plataforma CEX y BHT»: https://claude.ai/artifact/Nmq2kbXvnTwf1uebTQdPWk |
 | Estado | Fase 0. Diseño propuesto, pendiente de aprobación |
 | Idioma | Interfaz, mensajes y entregables en español. Código en inglés |
@@ -427,6 +427,14 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 | 1.0.1 | 25-12-2026 | Todas las pantallas y componentes; no las láminas | Aspecto alineado con Ips-GestionRequerimientoDP. «Cargar ola» pasa de Estudios a la barra superior y el menú suma contadores | `site.css`, `_Menu.cshtml`, `_Barra.cshtml`, vista de ingreso y consulta de pendientes |
 | 1.1.0 | 26-12-2026 | Todas las pantallas; láminas | Primera implementación con datos sintéticos. La aplicación se llama ProcesamientoDeDatos. Desviaciones: ver la lista siguiente | `src/`, `engine/`, `tests/` |
 | 2.0.0 | 26-12-2026 | Ingreso, Estudios, Carga, Mapeo, Cambios, Ponderación, Tablas, Drivers, Dashboard CEX, Entregables, Administración y portal | Casos reales de CEX desde SPSS, con SQL Server y cuentas individuales. Pantallas nuevas: primera cuenta, contraseña nueva, segundo factor, nueva ola y contraseña temporal. La demostración no cambia | `Platform.Infrastructure/Data`, `Accounts.cs`, `StudyWorkflow.cs`, `EngineHost.cs`, `engine/readers/spss` |
+| 2.1.0 | 27-12-2026 | Estudios, nueva ola, Carga | Casos reales de CEX desde MDD + DDF. Desviaciones: ver la lista siguiente | `engine/readers/dimensions`, `StudyWorkflow.cs`, `ProcessingController.cs` |
+
+#### Desviaciones de la versión 2.1.0
+
+- El par MDD + DDF se lee en el motor, sin Dimensions: el MDD es XML y el DDF es SQLite. La sección 11 pedía el proveedor OLE DB; `Platform.DimensionsReader` queda para contrastar.
+- La aprobación de la sección 11 sigue pendiente: falta comparar un estudio de la empresa con las frecuencias de Dimensions. Las pruebas usan archivos inventados y dan lo mismo que el SPSS con los mismos casos.
+- Grillas, loops y múltiples se abren en columnas. El número interno de categoría no se usa como código, porque cambia entre archivos.
+- No se leen archivos .dzf.
 
 #### Desviaciones de la versión 2.0.0
 
@@ -437,7 +445,7 @@ Con casos reales:
 - La sección 4 se guarda en parte como JSON: mapeo, cambios, pesos, codificación y plan de tablas van en `Study.StateJson`, con control de versión de fila. Olas, archivos, entregables, publicaciones, enlaces, reglas y auditoría tienen tabla propia.
 - No hay filtro global por `ClientId` en EF Core: el acceso se resuelve en `PlatformStore`, y ningún controlador usa la base directamente.
 - La cola de trabajos sigue en memoria. Hangfire queda pendiente.
-- Solo se crean estudios CEX desde SPSS.
+- Solo se crean estudios CEX.
 - «Equivalente» y «Recodificar» no se ofrecen cuando cambia una escala: falta una fórmula de conversión.
 - Un corte escrito a mano obliga a confirmar la regla de otras escalas antes de publicar.
 - No hay códigos sugeridos para preguntas abiertas. Los teléfonos, correos y documentos escritos en un comentario se reemplazan por «[dato personal]».

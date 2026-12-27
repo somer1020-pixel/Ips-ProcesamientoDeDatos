@@ -64,6 +64,7 @@ jobs:
           setsid ./scripts/iniciar.sh real > real.log 2>&1 &
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:5080/salud && break; sleep 1; done
           engine/.venv/bin/python tests/fixtures/crear_sav.py "$RUNNER_TEMP/olas"
+          engine/.venv/bin/python tests/fixtures/crear_dimensions.py "$RUNNER_TEMP/olas"
           node tests/e2e/recorrido-real.cjs "$RUNNER_TEMP/olas" || { cat real.log; exit 1; }
   windows:
     # El equipo de quien usa la aplicación: Windows, LocalDB y motor iniciado con uv.
@@ -97,5 +98,6 @@ jobs:
           }
           if (-not $ok) { Get-Content app.log, app.err; throw 'La aplicación o el motor no respondieron.' }
           engine/.venv/Scripts/python.exe tests/fixtures/crear_sav.py "$env:RUNNER_TEMP/olas"
+          engine/.venv/Scripts/python.exe tests/fixtures/crear_dimensions.py "$env:RUNNER_TEMP/olas"
           node tests/e2e/recorrido-real.cjs "$env:RUNNER_TEMP/olas"
           if ($LASTEXITCODE -ne 0) { Get-Content app.log, app.err; exit 1 }

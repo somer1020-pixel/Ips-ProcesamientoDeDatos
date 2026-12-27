@@ -25,7 +25,7 @@ def api(monkeypatch, tmp_path):
     monkeypatch.setenv("ENGINE_KEY", KEY["X-Engine-Key"])
     monkeypatch.setenv("ENGINE_DATA", str(tmp_path))
     real._built.clear()
-    real._meta.cache_clear()
+    real._structure.cache_clear()
     service.open_text.cache_clear()
     return TestClient(app, headers=KEY, raise_server_exceptions=False)
 

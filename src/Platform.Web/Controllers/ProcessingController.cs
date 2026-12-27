@@ -32,17 +32,18 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     public IActionResult NewWave(string? ola) => Workflow is not null ? View("~/Views/Studies/NewWave.cshtml", ola ?? "") : throw new ResourceNotFoundException();
 
     [HttpPost("/estudios/{id}/nueva-ola"), RequestSizeLimit(MaxUpload), RequestFormLimits(MultipartBodyLengthLimit = MaxUpload)]
-    public async Task<IActionResult> NewWave(string? mes, IFormFile? archivo, bool reemplazar, CancellationToken ct)
+    public async Task<IActionResult> NewWave(string? mes, List<IFormFile> archivo, bool reemplazar, CancellationToken ct)
     {
         var form = $"/estudios/{Study.Id}/nueva-ola";
         if (mes is null || !DateTime.TryParseExact(mes, "yyyy-MM", null, System.Globalization.DateTimeStyles.None, out var month) || month.Year is < 2000 or > 2099) { Fail("Elija el mes de la ola, por ejemplo 2026-11."); return Back(form); }
-        if (archivo is null || archivo.Length == 0 || Path.GetExtension(archivo.FileName).ToLowerInvariant() is not (".sav" or ".zsav") || !await IsSpss(archivo, ct)) { Fail("Elija un archivo SPSS válido, .sav o .zsav."); return Back($"{form}?ola={mes}"); }
+        if (await FileProblem(archivo, ct) is { } problem) { Fail(problem); return Back($"{form}?ola={mes}"); }
         var wave = mes.Replace("-", "");
         if (State.File(wave) is not null && !reemplazar) { Fail($"La ola {mes} ya existe. Marque «Reemplazar» si quiere cambiar su archivo."); return Back($"{form}?ola={mes}"); }
         try
         {
-            await using var stream = archivo.OpenReadStream();
-            Notify(await Workflow.Upload(Study, wave, Path.GetFileName(archivo.FileName), stream, Shell.User, ct));
+            // El MDD va antes que el DDF: la huella del par no depende del orden en que se eligieron.
+            OriginalFile[] files = [.. archivo.Select(f => new OriginalFile(Path.GetFileName(f.FileName), f.OpenReadStream)).OrderByDescending(f => f.Extension, StringComparer.Ordinal)];
+            Notify(await Workflow.Upload(Study, wave, files, Shell.User, ct));
         }
         catch (EngineDataException e) { Fail("No se cargó la ola. " + e.Message); return Back($"{form}?ola={mes}"); }
         return Back($"/estudios/{Study.Id}/olas/{mes}/{(State.PendingMappings > 0 ? "mapeo" : "carga")}");
@@ -61,24 +62,8 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     [HttpPost("carga"), RequestSizeLimit(MaxUpload), RequestFormLimits(MultipartBodyLengthLimit = MaxUpload)]
     public async Task<IActionResult> Upload(List<IFormFile> archivos, CancellationToken ct)
     {
-        string[] names = [.. archivos.Select(f => Path.GetExtension(f.FileName).ToLowerInvariant()).Order()];
-        var spss = names is [".sav"] or [".zsav"];
         if (State.Real) throw new ResourceNotFoundException();
-        if (!spss && names is not [".ddf", ".mdd"])
-        {
-            Fail("Suba un archivo .sav o .zsav, o el par MDD y DDF juntos.");
-            return Back(Url_("carga"));
-        }
-        if (!spss && !Path.GetFileNameWithoutExtension(archivos[0].FileName).Equals(Path.GetFileNameWithoutExtension(archivos[1].FileName), StringComparison.OrdinalIgnoreCase))
-        {
-            Fail("El MDD y el DDF tienen nombres distintos. Suba el par del mismo estudio.");
-            return Back(Url_("carga"));
-        }
-        if (archivos.Any(f => f.Length == 0) || (spss && !await IsSpss(archivos[0], ct)))
-        {
-            Fail("El archivo está vacío o no se puede leer como SPSS.");
-            return Back(Url_("carga"));
-        }
+        if (await FileProblem(archivos, ct) is { } problem) { Fail(problem); return Back(Url_("carga")); }
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var file in archivos.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase))
         {
@@ -101,11 +86,24 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         return Back(Url_("carga"));
     }
 
-    private static async Task<bool> IsSpss(IFormFile file, CancellationToken ct)
+    /// <summary>Un .sav o .zsav, o un .mdd con su .ddf del mismo nombre. Se comprueba el contenido, no solo la extensión.</summary>
+    private static async Task<string?> FileProblem(List<IFormFile> files, CancellationToken ct)
     {
-        var head = new byte[4];
-        await using var stream = file.OpenReadStream();
-        return await stream.ReadAtLeastAsync(head, 4, false, ct) == 4 && System.Text.Encoding.ASCII.GetString(head) is "$FL2" or "$FL3";
+        string[] kinds = [.. files.Select(f => Path.GetExtension(f.FileName).ToLowerInvariant()).Order()];
+        if (kinds is [".mdd"] or [".ddf"]) return $"Falta el archivo {(kinds[0] == ".mdd" ? "DDF" : "MDD")}. Elija los dos archivos a la vez: manteniendo Ctrl, haga clic en cada uno.";
+        if (kinds is not ([".sav"] or [".zsav"] or [".ddf", ".mdd"])) return "Suba un archivo .sav o .zsav, o el par MDD y DDF juntos.";
+        if (files.Count == 2 && !Path.GetFileNameWithoutExtension(files[0].FileName).Equals(Path.GetFileNameWithoutExtension(files[1].FileName), StringComparison.OrdinalIgnoreCase))
+            return "El MDD y el DDF tienen nombres distintos. Suba el par del mismo estudio.";
+        foreach (var file in files)
+        {
+            if (file.Length == 0) return $"El archivo {Path.GetFileName(file.FileName)} está vacío.";
+            var head = new byte[16];
+            await using var stream = file.OpenReadStream();
+            var read = System.Text.Encoding.ASCII.GetString(head, 0, await stream.ReadAtLeastAsync(head, head.Length, false, ct));
+            var valid = Path.GetExtension(file.FileName).ToLowerInvariant() switch { ".ddf" => read == "SQLite format 3\0", ".mdd" => true, _ => read.StartsWith("$FL2") || read.StartsWith("$FL3") };
+            if (!valid) return $"El archivo {Path.GetFileName(file.FileName)} no se puede leer como {(files.Count == 2 ? "DDF de Dimensions" : "SPSS")}.";
+        }
+        return null;
     }
 
     [HttpPost("carga/duplicados")]

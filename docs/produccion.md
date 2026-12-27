@@ -66,7 +66,7 @@ Respalde juntas la base y la carpeta de datos, con el sitio detenido o en el mis
 
 | Carpeta | Contenido |
 |---|---|
-| `studies/{estudio}/files` | Archivo SPSS original y sus casos sin datos personales |
+| `studies/{estudio}/files` | Archivos originales (SPSS, o MDD y DDF) y sus casos sin datos personales |
 | `studies/{estudio}/snapshots` | Definición de cada versión calculada |
 | `deliverables` | Entregables generados |
 | `keys` | Claves de sesión. Si se pierden, solo hay que volver a ingresar |
@@ -74,6 +74,7 @@ Respalde juntas la base y la carpeta de datos, con el sitio detenido o en el mis
 ## Antes de publicar resultados a un cliente
 
 - [ ] Comparar NPS, satisfacción y una tabla de banner con un estudio que la empresa ya haya entregado
+- [ ] Si el estudio viene de MDD y DDF, comparar casos y frecuencias con Dimensions: simples, múltiples, grillas, loops, numéricas y fechas
 - [ ] Confirmar las reglas de cálculo en Administración
 - [ ] Definir plazos de retención y frecuencia de respaldos
 - [ ] Probar una restauración

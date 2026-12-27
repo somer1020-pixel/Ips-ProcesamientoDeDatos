@@ -6,6 +6,12 @@ using Platform.Infrastructure.Data;
 
 namespace Platform.Infrastructure;
 
+/// <summary>Un archivo recibido. Una ola SPSS trae uno; una de Dimensions, su MDD y su DDF.</summary>
+public sealed record OriginalFile(string Name, Func<Stream> Open)
+{
+    public string Extension => Path.GetExtension(Name).ToLowerInvariant();
+}
+
 /// <summary>
 /// Cambios sobre un estudio real. Cada decisión se comprueba en el motor con todos los casos antes de guardarse:
 /// si el motor la rechaza, no cambia nada y la persona ve el motivo.
@@ -95,10 +101,10 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
     }
 
     /// <summary>Guarda el original, lee sus casos y agrega o reemplaza la ola.</summary>
-    public async Task<string> Upload(Study study, string wave, string fileName, Stream content, UserAccount user, CancellationToken ct)
+    public async Task<string> Upload(Study study, string wave, IReadOnlyList<OriginalFile> files, UserAccount user, CancellationToken ct)
     {
-        var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        var (file, sha, size) = await storage.SaveOriginal(study.Id, extension, content, ct);
+        var fileName = string.Join(" + ", files.Select(f => f.Name));
+        var (file, sha, size) = await storage.SaveOriginal(study.Id, files, ct);
         try
         {
             if (store.State(study).Files.FirstOrDefault(f => f.Upload.Sha256 == sha) is { } same)

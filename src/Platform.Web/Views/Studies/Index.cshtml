@@ -25,7 +25,7 @@
     <div class="campo"><label for="cliente">Cliente</label><select id="cliente" name="cliente" class="inp">@foreach (var c in Store.Clients) {<option value="@c.Id">@c.Name</option>}</select></div>
     <div class="fila junta gap16">
       <div class="campo f1"><label for="n-modulo">Módulo</label><select id="n-modulo" name="modulo" class="inp"><option>CEX</option>@if (!Shell.Real) {<option>BHT</option>}</select></div>
-      <div class="campo f1"><label for="origen">Origen</label><select id="origen" name="origen" class="inp"><option>SPSS</option>@if (!Shell.Real) {<option>MDD/DDF</option>}</select></div>
+      <div class="campo f1"><label for="origen">Origen</label><select id="origen" name="origen" class="inp"><option>SPSS</option><option>MDD/DDF</option></select></div>
     </div>
     @if (Shell.Real && Store.Clients.Count == 0) { <div class="aviso warning">Primero cree un cliente en <a href="/administracion#usuarios">Administración</a>.</div> }
     <div class="fila"><button class="btn">Crear estudio</button><button type="button" class="btn sec" data-close>Cancelar</button></div>

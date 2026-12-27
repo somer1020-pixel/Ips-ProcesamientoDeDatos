@@ -54,9 +54,9 @@ public sealed class StudiesController(PlatformStore store, JobQueue jobs) : Page
         nombre = nombre?.Trim();
         var client = store.Clients.FirstOrDefault(c => c.Id == cliente);
         if (string.IsNullOrEmpty(nombre) || nombre.Length > 80 || client is null || modulo is null || !ModelState.IsValid || origen is not ("SPSS" or "MDD/DDF")
-            || store.Real && (modulo != StudyModule.CEX || origen != "SPSS"))
+            || store.Real && modulo != StudyModule.CEX)
         {
-            Fail($"Escriba un nombre de hasta 80 caracteres y elija cliente, módulo y origen.{(store.Real ? " Con casos reales solo está disponible CEX desde SPSS." : "")}");
+            Fail($"Escriba un nombre de hasta 80 caracteres y elija cliente, módulo y origen.{(store.Real ? " Con casos reales solo está disponible CEX." : "")}");
             return Back("/estudios");
         }
         var study = store.AddStudy(Shell.User, nombre, client, modulo.Value, origen);

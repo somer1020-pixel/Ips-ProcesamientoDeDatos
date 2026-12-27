@@ -20,7 +20,7 @@ VALUES = dict(P1=ENDS, P4_1=ENDS, P4_2=ENDS, P4_3=ENDS, D1={1.0: "Hombre", 2.0: 
 TEXTS = ["Muy buena atención", "La espera fue muy larga", "Llámenme al +56 9 1234 5678", "", "Rápido y amable", "La espera fue larga"]
 
 
-def wave(path: Path, month: int, zones: list[str], repeat: bool) -> None:
+def cases(month: int, zones: list[str], repeat: bool) -> dict[str, list]:
     n = 300
     block = [7.0] * 50 + [6.0] * 10 + [5.0] * 15 + [3.0] * 20 + [99.0] * 5
     nps = [10.0] * 40 + [8.0] * 30 + [6.0] * 20 + [None] * 10
@@ -35,6 +35,11 @@ def wave(path: Path, month: int, zones: list[str], repeat: bool) -> None:
                 REGALO=[1.0 + (i // 5) % 2 for i in range(n)], COMENT=[TEXTS[(i * 5) % 6] for i in range(n)])
     if repeat:
         data = {k: [*v, v[0]] for k, v in data.items()}
+    return data
+
+
+def wave(path: Path, month: int, zones: list[str], repeat: bool) -> None:
+    data = cases(month, zones, repeat)
     pyreadstat.write_sav(pl.DataFrame(data), str(path), column_labels=LABELS, variable_value_labels=VALUES | {"D2": {i + 1.0: z for i, z in enumerate(zones)}})
 
 
