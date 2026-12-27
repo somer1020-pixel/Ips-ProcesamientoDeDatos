@@ -8,6 +8,7 @@ const base = process.env.APP_URL ?? 'http://localhost:5080';
 const [files, shots] = process.argv.slice(2);
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const problems = [];
+const open = new Map(); // peticiones sin terminar: explican una espera agotada
 const password = 'Clave-Inventada-2026', email = 'administracion@prueba.invalid';
 
 function totp(key) {
@@ -25,6 +26,7 @@ function totp(key) {
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${page.url()} consola: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`${page.url()} excepción: ${e.message}`));
   page.on('dialog', (d) => d.accept());
+  page.on('request', (r) => open.set(r, Date.now())); for (const e of ['requestfinished', 'requestfailed']) page.on(e, (r) => open.delete(r));
 
   async function check(name) {
     await page.waitForLoadState('networkidle');
@@ -171,4 +173,4 @@ function totp(key) {
   await browser.close();
   if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
   console.log('Recorrido con casos reales: sin errores.');
-})().catch((e) => { console.error(e, problems); process.exit(1); });
+})().catch((e) => { console.error(e, problems, 'Sin terminar:', [...open].map(([r, t]) => `${r.method()} ${r.url()} ${Date.now() - t} ms`)); process.exit(1); });
