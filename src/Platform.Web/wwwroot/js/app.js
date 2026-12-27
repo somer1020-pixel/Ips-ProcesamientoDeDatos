@@ -107,7 +107,7 @@
   });
   // Un selector con data-auto envía su formulario al cambiar.
   document.addEventListener('change', (e) => {
-    if (e.target.matches('[data-auto]')) e.target.form.requestSubmit();
+    if (e.target.matches('[data-auto]:not([data-auto=no])')) e.target.form.requestSubmit();
   });
   // Se pide confirmación antes de que htmx o el navegador envíen el formulario.
   document.addEventListener('submit', (e) => {

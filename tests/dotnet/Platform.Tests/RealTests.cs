@@ -246,7 +246,15 @@ public sealed partial class RealTests : IAsyncLifetime
         // Volver a separar sustituye lo anterior; por fecha, cinco entrevistas pasan a octubre.
         await Apply("variable", "OLA", true, all);
         Assert.Equal([299, 300, 300], Cases());
-        await Apply("fecha", "FECHA", false, ("2026-08", ""), ("2026-09", "2026-09"), ("2026-10", "2026-10"));
+        Task<HttpResponseMessage> Dates(string action, params (string First, string Last, string Month)[] rows) => admin.PostMany(page, page,
+            [new("accion", action), new("modo", "fecha"), new("variable", "FECHA"), .. rows.SelectMany(r => new KeyValuePair<string, string>[] { new("inicio", r.First), new("termino", r.Last), new("mes", r.Month) })]);
+        // Recalcular y agregar solo muestran.
+        Assert.Contains("value=\"2026-10-29\"", await (await Dates("agregar", ("2026-09-01", "2026-10-28", "2026-09"))).Content.ReadAsStringAsync(ct));
+        Assert.Equal([299, 300, 300], Cases());
+        Assert.Contains("se cruzan", WebUtility.HtmlDecode(await (await Dates("aplicar", ("2026-09-01", "2026-09-30", "2026-09"), ("2026-09-30", "2026-10-31", "2026-10"))).Content.ReadAsStringAsync(ct)));
+        Assert.Contains("dos veces", WebUtility.HtmlDecode(await (await Dates("aplicar", ("2026-09-01", "2026-09-30", "2026-09"), ("2026-10-01", "2026-10-31", "2026-09"))).Content.ReadAsStringAsync(ct)));
+        Assert.Equal([299, 300, 300], Cases());
+        await Dates("aplicar", ("2026-08-01", "2026-08-31", ""), ("2026-09-01", "2026-09-30", "2026-09"), ("2026-10-01", "2026-10-31", "2026-10"));
         Assert.Equal([295, 305], Cases());
         Assert.Equal(["202609", "202610"], Study().Waves.Select(w => w.Wave));
 
@@ -255,10 +263,35 @@ public sealed partial class RealTests : IAsyncLifetime
         await Apply("variable", "FONO", false, ("912345000", "2026-10"));
         Assert.Equal([295, 305], Cases());
 
-        // Releer conserva la separación y guarda una sola copia nueva.
+        // Eliminar exige justificación, queda registrado y se puede restaurar.
+        var records = $"/estudios/{id}/olas/2026-10/registros";
+        Assert.Contains("305 registros en uso", await admin.Html(records));
+        var six = new Dictionary<string, string> { ["variable"] = "P2", ["valor"] = "6", ["todos"] = "true", ["esperados"] = "61" };
+        Assert.Contains("Escriba la justificación", await Send(admin, records, records + "/eliminar", new(six) { ["motivo"] = "porque sí" }));
+        const string why = "Entrevistas anuladas por supervisión en la revisión de audios";
+        Assert.Contains("Los resultados cambiaron", await Send(admin, records, records + "/eliminar", new(six) { ["motivo"] = why, ["esperados"] = "7" }));
+        Assert.Contains("busque primero", await Send(admin, records, records + "/eliminar", new() { ["todos"] = "true", ["esperados"] = "305", ["motivo"] = why }));
+        Assert.Equal([295, 305], Cases());
+        var total = int.Parse(Regex.Match(await admin.Html(records + "?variable=P2&valor=6"), "name=\"esperados\" value=\"(\\d+)\"").Groups[1].Value);
+        Assert.Contains("registros eliminados", await Send(admin, records, records + "/eliminar", new(six) { ["motivo"] = why, ["esperados"] = $"{total}" }));
+        Assert.Equal([295, 305 - total], Cases());
+        await Send(admin, records, records + "/eliminar", new() { ["ids"] = "10001", ["fila"] = "601", ["motivo"] = "=El encuestado pidió retirar sus respuestas" });
+        Assert.Equal([295, 304 - total], Cases());
+        // Una fila que no es de esta ola no se elimina.
+        await Send(admin, records, records + "/eliminar", new() { ["fila"] = "310", ["motivo"] = why });
+        Assert.Equal([295, 304 - total], Cases());
+        var csv = await admin.Html(records + "/descargar");
+        Assert.Contains($"\"10001\";\"602\";\"2026-10\";\"Eliminado\";\"'=El encuestado", csv);
+        Assert.Contains(why, csv);
+        Assert.Contains(store.Audit(50), a => a.Action.Contains("Eliminó") && a.Action.Contains(why));
+        await Send(admin, records, records + "/restaurar", new() { ["eliminacion"] = store.State(Study()).Removals[0].Id });
+        Assert.Equal([295, 304], Cases());
+        Assert.Contains("Restaurado", await admin.Html(records));
+
+        // Releer conserva la separación, los eliminados y guarda una sola copia nueva.
         await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Files = [.. x.Files.Select(f => f with { Reader = 0 })], ct);
         await Send(admin, $"/estudios/{id}/olas/2026-10/mapeo", $"/estudios/{id}/olas/2026-10/carga/releer", []);
-        Assert.Equal([295, 305], Cases());
+        Assert.Equal([295, 304], Cases());
         Assert.NotEqual(file, Assert.Single(store.State(Study()).Files.Select(f => f.FileId).Distinct()));
     }
 
@@ -345,6 +378,15 @@ public sealed partial class RealTests : IAsyncLifetime
             var ana = store.Users.Single(u => u.Email.StartsWith("ana"));
             await Send(admin, "/administracion", $"/administracion/usuarios/{ana.Id}/estudios", new() { ["estudios"] = id });
             Assert.Equal(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}/cex"));
+            // El rol Analista elimina registros de sus estudios, aunque no entra a Carga.
+            Assert.Equal(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}{wave2}/registros"));
+            Assert.NotEqual(HttpStatusCode.OK, await analyst.Status($"/estudios/{id}{wave2}/carga"));
+            var cases = Study().Waves[^1].Cases;
+            Assert.Contains("Un registro eliminado", await Send(analyst, $"/estudios/{id}{wave2}/registros", $"/estudios/{id}{wave2}/registros/eliminar", new() { ["fila"] = "5", ["motivo"] = "Entrevista anulada por supervisión" }));
+            Assert.Equal((cases - 1, "Ana Inventada"), (Study().Waves[^1].Cases, store.State(Study()).Removals.Single().User));
+            Assert.True(store.State(Study()).Weights.ContainsKey("202611"));
+            await Send(admin, $"/estudios/{id}{wave2}/registros", $"/estudios/{id}{wave2}/registros/restaurar", new() { ["eliminacion"] = store.State(Study()).Removals.Single().Id });
+            Assert.Equal(cases, Study().Waves[^1].Cases);
             await Send(admin, "/administracion", $"/administracion/usuarios/{ana.Id}/restablecer", []);
             Assert.Contains("Contraseña", await analyst.Html("/estudios"));
         }

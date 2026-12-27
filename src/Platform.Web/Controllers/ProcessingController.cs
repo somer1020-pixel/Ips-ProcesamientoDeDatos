@@ -50,42 +50,81 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
         return Back($"/estudios/{Study.Id}/olas/{mes}/{(State.PendingMappings > 0 ? "mapeo" : "carga")}");
     }
 
-    /// <summary>Un archivo que acumula varias olas se reparte por una variable o por el mes de una fecha. Primero se muestra, después se aplica.</summary>
+    /// <summary>Un archivo que acumula varias olas se reparte por una variable o por fecha de inicio y de término. Primero se muestra, después se aplica.</summary>
     [HttpGet("separar")]
-    public async Task<IActionResult> Split(string? modo, string? variable, CancellationToken ct)
+    public async Task<IActionResult> Split(string? modo, string? variable, DateOnly? desde, DateOnly? hasta, string? agrupar, CancellationToken ct)
     {
         if (!State.Real) throw new ResourceNotFoundException();
         var file = State.File(Wave)!;
-        var date = modo is null ? file.Select?.Date : modo == "fecha";
-        var chosen = string.IsNullOrEmpty(variable) ? modo is null ? file.Select?.Variable : null : variable;
+        var chosen = string.IsNullOrEmpty(variable) ? null : variable;
+        var q = new SplitQuery(chosen, modo == "fecha", State.Removed(file.FileId)) { First = desde, Last = hasta, Single = agrupar == "una" };
+        if (modo is null && file.Select is { } now)
+        {
+            q = q with { Variable = now.Variable, Date = now.Date };
+            // Las olas por fecha ya aplicadas se muestran como quedaron.
+            if (now.First is not null) q = q with { Ranges = [.. State.Files.Where(f => f.FileId == file.FileId && f.Select is { First: not null, Last: not null } x && x.Variable == now.Variable).Select(f => new DateRange(f.Select!.First!.Value, f.Select.Last!.Value, f.Wave))] };
+        }
+        return await SplitView(file, q, modo is null && file.Select is null, ct);
+    }
+
+    private async Task<IActionResult> SplitView(WaveFile file, SplitQuery q, bool guess, CancellationToken ct)
+    {
         SplitPreview preview;
         string? error = null;
         try
         {
-            preview = await engine.Split(Study.Id, file.FileId, chosen, date ?? false, ct);
+            preview = await engine.Split(Study.Id, file.FileId, q, ct);
             // Sin una variable que claramente sea la ola, se empieza por la fecha.
-            if (date is null && preview.ByDate.Count > 0 && preview.ByValue.FirstOrDefault() is not { Suggested: true }) preview = await engine.Split(Study.Id, file.FileId, null, true, ct);
+            if (guess && preview.ByDate.Count > 0 && preview.ByValue.FirstOrDefault() is not { Suggested: true }) preview = await engine.Split(Study.Id, file.FileId, q with { Date = true }, ct);
         }
-        catch (EngineDataException e) when (chosen is not null) { error = e.Message; preview = await engine.Split(Study.Id, file.FileId, null, date ?? false, ct); }
-        return View("~/Views/Studies/Split.cshtml", new SplitPage(preview, file, State.Files.Where(f => f.FileId != file.FileId).Select(f => f.Wave).ToHashSet(), error));
+        catch (EngineDataException e)
+        {
+            error = e.Message;
+            q = new SplitQuery(null, q.Date, q.Drop);
+            preview = await engine.Split(Study.Id, file.FileId, q, ct);
+        }
+        return View("~/Views/Studies/Split.cshtml", new SplitPage(preview, file, State.Files.Where(f => f.FileId != file.FileId).Select(f => f.Wave).ToHashSet(), error, q));
     }
 
     [HttpPost("separar"), RequestFormLimits(ValueCountLimit = 2048)]
-    public async Task<IActionResult> ApplySplit(string? modo, string? variable, List<string>? valor, List<string?>? mes, bool reemplazar, CancellationToken ct)
+    public async Task<IActionResult> ApplySplit(string? accion, string? modo, string? variable, List<string?>? valor, List<string?>? inicio, List<string?>? termino, List<string?>? mes, bool reemplazar, CancellationToken ct)
     {
         if (!State.Real) throw new ResourceNotFoundException();
-        var form = Url_($"separar?modo={(modo == "fecha" ? "fecha" : "variable")}&variable={Uri.EscapeDataString(variable ?? "")}");
-        var months = new Dictionary<string, List<string>>();
-        foreach (var (value, month) in (valor ?? []).Zip(mes ?? []))
+        var date = modo == "fecha";
+        var form = Url_($"separar?modo={(date ? "fecha" : "variable")}&variable={Uri.EscapeDataString(variable ?? "")}");
+        if (string.IsNullOrEmpty(variable)) { Fail("Elija qué define la ola."); return Back(form); }
+        static string? Month(string? text) => string.IsNullOrWhiteSpace(text) ? null
+            : DateTime.TryParseExact(text.Trim(), "yyyy-MM", null, System.Globalization.DateTimeStyles.None, out var m) && m.Year is >= 2000 and <= 2099 ? text.Trim().Replace("-", "") : throw new EngineDataException($"«{text}» no es un mes. Escríbalo así: 2026-11.");
+        static DateOnly Day(string? text) => DateOnly.TryParseExact(text?.Trim(), "yyyy-MM-dd", out var d) ? d : throw new EngineDataException("Complete la fecha de inicio y la de término de cada ola.");
+        var months = new Dictionary<string, WaveSelection>();
+        try
         {
-            if (string.IsNullOrWhiteSpace(month)) continue;
-            if (!DateTime.TryParseExact(month.Trim(), "yyyy-MM", null, System.Globalization.DateTimeStyles.None, out var m) || m.Year is < 2000 or > 2099) { Fail($"«{month}» no es un mes. Escríbalo así: 2026-11."); return Back(form); }
-            var key = month.Trim().Replace("-", "");
-            if (!months.TryGetValue(key, out var list)) months[key] = list = [];
-            list.Add(value);
+            if (date)
+            {
+                List<DateRange> ranges = [.. (inicio ?? []).Zip(termino ?? [], mes ?? []).Select(x => new DateRange(Day(x.First), Day(x.Second), Month(x.Third)))];
+                if (accion != "aplicar")
+                {
+                    if (accion == "agregar")
+                    {
+                        var start = ranges.Count > 0 ? ranges.Max(r => r.Last).AddDays(1) : DateOnly.FromDateTime(DateTime.Today);
+                        var month = Enumerable.Range(0, 1200).Select(i => start.AddMonths(i).ToString("yyyyMM", System.Globalization.CultureInfo.InvariantCulture)).First(m => ranges.All(r => r.Wave != m));
+                        ranges.Add(new DateRange(start, start.AddMonths(1).AddDays(-1), month));
+                    }
+                    return await SplitView(State.File(Wave)!, new SplitQuery(variable, true, State.Removed(State.File(Wave)!.FileId)) { Ranges = ranges }, false, ct);
+                }
+                foreach (var r in ranges.Where(r => r.Wave is not null))
+                    if (!months.TryAdd(r.Wave!, new WaveSelection(variable, true, [], r.First, r.Last))) throw new EngineDataException($"La ola {Format.Wave(r.Wave!)} está dos veces. Use un mes distinto en cada fila.");
+            }
+            else
+                foreach (var (value, text) in (valor ?? []).Zip(mes ?? []))
+                {
+                    if (Month(text) is not { } key) continue;
+                    if (!months.TryGetValue(key, out var x)) months[key] = x = new WaveSelection(variable, false, []);
+                    x.Values.Add(value ?? "");
+                }
+            if (months.Count == 0) throw new EngineDataException("Indique el mes de al menos una ola.");
+            Notify(await Workflow.Split(Study, Wave, months, reemplazar, Shell.User, ct));
         }
-        if (string.IsNullOrEmpty(variable) || months.Count == 0) { Fail("Indique el mes de al menos una ola."); return Back(form); }
-        try { Notify(await Workflow.Split(Study, Wave, variable, modo == "fecha", months, reemplazar, Shell.User, ct)); }
         catch (EngineDataException e) { Fail("No se separó el archivo. " + e.Message); return Back(form); }
         return Back($"/estudios/{Study.Id}/olas/{Format.Wave(months.Keys.Where(k => State.File(k) is not null).Max()!)}/carga");
     }
@@ -526,7 +565,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
 }
 
 public sealed record UploadPage(ValidationReport Report, UploadInfo? Upload, int DataVersion, string Format);
-public sealed record SplitPage(SplitPreview Preview, WaveFile File, HashSet<string> Others, string? Error);
+public sealed record SplitPage(SplitPreview Preview, WaveFile File, HashSet<string> Others, string? Error, SplitQuery Query);
 public sealed record UploadRealPage(ValidationReport Report, WaveFile File, StudyState State);
 public sealed record MappingPage(StudyState State, List<MappingItem> Rows, MappingItem? Selected, string Search, MappingStatus? Status);
 public sealed record ChangesPage(StudyState State, WaveChanges Data, ScaleSeries? Series);

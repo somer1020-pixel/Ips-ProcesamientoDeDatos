@@ -39,12 +39,34 @@ public record ImportedVariable(string Name, string Label, string Alias, string? 
 public record ImportedFile(int Cases, Dictionary<string, string> Concepts, List<ImportedVariable> Variables, int Reader = 0);
 public record VersionWave(string Wave, int Cases, double Effective, List<string> Duplicates, int Blocking);
 public record StudyVersion(string Key, List<string> Problems, bool HasWeight, bool HasText, List<VersionWave> Waves);
-/// <summary>Los casos del archivo que forman una ola. En una fecha, los valores son meses «2026-11».</summary>
-public record WaveSelection(string Variable, bool Date, List<string> Values);
-public record DefinitionWave(string Wave, string File, bool KeepFirst, WaveSelection? Select);
+/// <summary>Los casos del archivo que forman una ola: unos valores de la variable, o las fechas entre inicio y término, las dos incluidas.</summary>
+public record WaveSelection(string Variable, bool Date, List<string> Values, DateOnly? First = null, DateOnly? Last = null);
+public record DefinitionWave(string Wave, string File, bool KeepFirst, WaveSelection? Select, List<int> Drop);
+public record DateRange(DateOnly First, DateOnly Last, string? Wave);
+public record SplitQuery(string? Variable, bool Date, List<int> Drop)
+{
+    public DateOnly? First { get; init; }
+    public DateOnly? Last { get; init; }
+    public bool Single { get; init; }
+    public List<DateRange> Ranges { get; init; } = [];
+}
+public record RecordQuery(WaveSelection? Select, List<int> Drop, string? Id)
+{
+    public List<int>? Only { get; init; }
+    public List<string> Ids { get; init; } = [];
+    public string? Variable { get; init; }
+    public string? Value { get; init; }
+    public List<string> Columns { get; init; } = [];
+    public int Offset { get; init; }
+    public int Limit { get; init; } = 50;
+    public bool Every { get; init; }
+}
+public record RecordRow(int Row, string Id, List<string> Cells);
+public record RecordValue(string Value, string Label, int Cases);
+public record RecordPage(int InWave, int Total, List<RecordRow> Rows, List<RecordValue> Values, bool MoreValues, List<string> Unknown, List<int> Every);
 public record SplitVariable(string Name, string Label, bool Suggested);
 public record SplitGroup(string Value, string Label, int Cases, string? First, string? Last, string? Wave, bool Guessed);
-public record SplitPreview(int Cases, List<SplitVariable> ByValue, List<SplitVariable> ByDate, string? Variable, bool Date, List<SplitGroup> Groups, int Without, string? Clock = null);
+public record SplitPreview(int Cases, List<SplitVariable> ByValue, List<SplitVariable> ByDate, string? Variable, bool Date, List<SplitGroup> Groups, int Without, int Outside = 0, string? Low = null, string? High = null);
 public record DefinitionVariable(string Name, string Alias, string? Concept, int? Low, int? High, bool Reverse, int[]? Top, int[]? Bottom, double[] Missing);
 public record DefinitionChange(string Wave, string Kind, List<string> Names, string Resolution);
 public record StudyDefinition(List<DefinitionWave> Waves, List<DefinitionVariable> Variables, List<DefinitionChange> Changes);

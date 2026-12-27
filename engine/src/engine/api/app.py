@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from .. import __version__, service
 from ..exporters import catalog
+from ..readers.spss import records, split
 from ..readers.spss import study as real
 from ..techniques.weighting import WeightingError
 
@@ -87,9 +88,14 @@ def import_file(study: str, file: str) -> dict[str, Any]:
     return real.import_file(study, file)
 
 
-@app.get("/real/{study}/files/{file}/split")
-def split_preview(study: str, file: str, variable: str | None = None, date: bool = False) -> dict[str, Any]:
-    return real.split_preview(study, file, variable, date)
+@app.post("/real/{study}/files/{file}/split")
+def split_preview(study: str, file: str, q: split.PreviewRequest) -> dict[str, Any]:
+    return real.split_preview(study, file, q)
+
+
+@app.post("/real/{study}/files/{file}/records")
+def find_records(study: str, file: str, q: records.RecordsRequest) -> dict[str, Any]:
+    return real.find_records(study, file, q)
 
 
 @app.delete("/real/{study}/files/{file}")

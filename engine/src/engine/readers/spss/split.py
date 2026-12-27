@@ -1,5 +1,7 @@
-"""Separa en olas un archivo que acumula varias: por los valores de una variable o por el mes de una fecha."""
+"""Separa en olas un archivo que acumula varias: por los valores de una variable o por fecha de inicio y de término."""
 
+import calendar
+import datetime as dt
 import re
 from collections import Counter
 from typing import Any
@@ -26,8 +28,29 @@ class Selection(BaseModel):
 
     variable: str
     date: bool = False
-    values: list[str]
-    """Códigos o textos de la variable; si es una fecha, meses «2026-11»."""
+    values: list[str] = []
+    """Códigos o textos de la variable. Una separación por fecha antigua trae meses «2026-11»."""
+    first: dt.date | None = None
+    last: dt.date | None = None
+    """Fecha de inicio y de término, las dos incluidas."""
+
+
+class Range(BaseModel):
+    first: dt.date
+    last: dt.date
+    wave: str | None = None
+
+
+class PreviewRequest(BaseModel):
+    variable: str | None = None
+    date: bool = False
+    drop: list[int] = []
+    first: dt.date | None = None
+    last: dt.date | None = None
+    single: bool = False
+    """Una sola ola entre las dos fechas, en vez de una por mes."""
+    ranges: list[Range] = []
+    """Olas ya definidas: solo se cuentan sus casos."""
 
 
 def month_of(text: str) -> str | None:
@@ -42,6 +65,11 @@ def month_of(text: str) -> str | None:
     return None
 
 
+def without(df: pl.DataFrame, rows: list[int]) -> pl.DataFrame:
+    """Quita los registros que la persona eliminó. La posición en el archivo no cambia: el archivo tampoco."""
+    return df.filter(~pl.int_range(df.height, eager=True).is_in(rows)) if rows else df
+
+
 def _codes(column: pl.Series) -> pl.Series:
     """Cada valor como texto, igual que en las opciones de la variable."""
     if column.dtype == pl.String:
@@ -50,8 +78,8 @@ def _codes(column: pl.Series) -> pl.Series:
     return column.replace_strict({v: reader.code(v) for v in unique}, default=None, return_dtype=pl.String)
 
 
-def _months(column: pl.Series) -> pl.Series | None:
-    """Mes de cada fecha, o nada si la columna no tiene fechas. Acepta fechas escritas como texto."""
+def _dates(column: pl.Series) -> pl.Series | None:
+    """Cada fecha como «2026-11-30», o nada si la columna no tiene fechas. Acepta fechas escritas como texto."""
     codes = _codes(column)
     values = codes.unique().drop_nulls().to_list()
     found = {v: m for v in values if (m := DATE.fullmatch(v.strip()))}
@@ -65,8 +93,10 @@ def _months(column: pl.Series) -> pl.Series | None:
         year = m["y"] or m["y8"] or m["y2"]
         month = int(m["m"] or m["m8"] or (m["a"] if month_first else m["b"]))
         day = int(m["d"] or m["d8"] or (m["b"] if month_first else m["a"]))
-        if 1 <= month <= 12 and 1 <= day <= 31:
-            out[v] = f"{year}-{month:02d}"
+        try:
+            out[v] = dt.date(int(year), month, day).isoformat()
+        except ValueError:
+            continue
     if len(out) < .95 * len(values):
         return None
     return codes.replace_strict(out, default=None, return_dtype=pl.String)
@@ -77,14 +107,23 @@ def keys(df: pl.DataFrame, variable: str, date: bool) -> pl.Series:
         raise ValueError(f"El archivo no tiene la variable {variable}, o es un dato personal.")
     if not date:
         return _codes(df[variable])
-    found = _months(df[variable])
+    found = _dates(df[variable])
     if found is None:
         raise ValueError(f"{variable} no contiene fechas que se puedan leer.")
     return found
 
 
 def select(df: pl.DataFrame, item: Selection) -> pl.DataFrame:
-    return df.filter(keys(df, item.variable, item.date).is_in(item.values).fill_null(False))
+    key = keys(df, item.variable, item.date)
+    if item.date and item.first and item.last:
+        return df.filter(_between(key, item.first, item.last))
+    return df.filter((key.str.slice(0, 7) if item.date else key).is_in(item.values).fill_null(False))
+
+
+def _between(dates: pl.Series, first: dt.date, last: dt.date) -> pl.Series:
+    if first > last:
+        raise ValueError("La fecha de inicio debe ser anterior o igual a la de término.")
+    return ((dates >= first.isoformat()) & (dates <= last.isoformat())).fill_null(False)
 
 
 def _candidates(df: pl.DataFrame, meta: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -95,8 +134,8 @@ def _candidates(df: pl.DataFrame, meta: list[dict[str, Any]]) -> tuple[list[dict
             continue
         info = dict(name=name, label=v["label"], suggested=False)
         sample = df[name].drop_nulls().head(300)
-        if v["kind"] == "date" or v["low"] is None and _months(sample) is not None:
-            if _months(df[name]) is not None:
+        if v["kind"] == "date" or v["low"] is None and _dates(sample) is not None:
+            if _dates(df[name]) is not None:
                 by_date.append(info)
                 continue
         if v["kind"] != "date" and 2 <= v.get("distinct", 0) <= MAX_VALUES:
@@ -108,9 +147,37 @@ def _candidates(df: pl.DataFrame, meta: list[dict[str, Any]]) -> tuple[list[dict
     return by_value, by_date
 
 
-def preview(df: pl.DataFrame, meta: list[dict[str, Any]], variable: str | None, date: bool) -> dict[str, Any]:
+def _by_date(dates: pl.Series, q: PreviewRequest) -> dict[str, Any]:
+    """Olas por fecha de inicio y de término: las pedidas, una sola o una por mes con entrevistas."""
+    known = dates.drop_nulls()
+    low, high = (dt.date.fromisoformat(x) for x in (known.min(), known.max()))
+    first, last = q.first or low, q.last or high
+    ranges = q.ranges
+    if not ranges:
+        inside = known.filter(_between(known, first, last)).str.slice(0, 7)
+        months = sorted(inside.unique().to_list())
+        if q.single and months:
+            usual = Counter(inside.to_list()).most_common(1)[0][0]
+            ranges = [Range(first=first, last=last, wave=usual.replace("-", ""))]
+        elif not q.single:
+            for m in months:
+                year, month = int(m[:4]), int(m[5:])
+                start, end = dt.date(year, month, 1), dt.date(year, month, calendar.monthrange(year, month)[1])
+                ranges.append(Range(first=max(start, q.first or start), last=min(end, q.last or end), wave=m.replace("-", "")))
+    used = pl.Series([False] * len(dates))
+    groups = []
+    for r in ranges:
+        mask = _between(dates, r.first, r.last)
+        used = used | mask
+        groups.append(dict(value="", label="", cases=int(mask.sum()), first=r.first.isoformat(), last=r.last.isoformat(), wave=r.wave, guessed=False))
+    return dict(groups=groups, without=dates.null_count(), outside=len(known) - int(used.sum()), low=low.isoformat(), high=high.isoformat())
+
+
+def preview(df: pl.DataFrame, meta: list[dict[str, Any]], q: PreviewRequest) -> dict[str, Any]:
     """Variables que pueden separar el archivo y las olas que daría la elegida. No cambia nada."""
     by_value, by_date = _candidates(df, meta)
+    df = without(df, q.drop)
+    variable, date = q.variable, q.date
     offered = by_date if date else by_value
     if variable is not None and variable not in {v["name"] for v in offered}:
         raise ValueError(f"{variable} no sirve para separar: es un dato personal, está vacía o tiene demasiados valores distintos.")
@@ -119,10 +186,12 @@ def preview(df: pl.DataFrame, meta: list[dict[str, Any]], variable: str | None, 
     out: dict[str, Any] = dict(cases=df.height, by_value=by_value, by_date=by_date, variable=variable, date=date, groups=[], without=0)
     if variable is None:
         return out
-    key = keys(df, variable, date)
+    if date:
+        return out | _by_date(keys(df, variable, True), q)
+    key = keys(df, variable, False)
     # La fecha de las entrevistas ayuda a revisar, y propone el mes cuando el valor no lo dice.
-    clock = variable if date else by_date[0]["name"] if by_date else None
-    months = _months(df[clock]).to_list() if clock else [None] * df.height
+    clock = by_date[0]["name"] if by_date else None
+    months = _dates(df[clock]).str.slice(0, 7).to_list() if clock else [None] * df.height
     seen: dict[str, Counter[str]] = {}
     for k, m in zip(key.to_list(), months):
         if k is None:
@@ -136,12 +205,11 @@ def preview(df: pl.DataFrame, meta: list[dict[str, Any]], variable: str | None, 
     for k, c in seen.items():
         cases = c.pop("cases")
         text = labels.get(k, k)
-        wave = k.replace("-", "") if date else month_of(text)
+        wave = month_of(text)
         usual = max(sorted(c), key=c.__getitem__) if c else ""
         guessed = wave is None and bool(c) and c[usual] >= .8 * cases  # «6» puede ser junio de varios años: no se adivina
         if guessed:
             wave = usual.replace("-", "")
         out["groups"].append(dict(value=k, label=text, cases=cases, first=min(c, default=None), last=max(c, default=None), wave=wave, guessed=guessed))
     out["groups"].sort(key=lambda g: (g["wave"] or "999999", g["label"]))
-    out["clock"] = clock
     return out

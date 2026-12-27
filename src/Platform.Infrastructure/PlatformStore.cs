@@ -34,6 +34,14 @@ public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
     [JsonIgnore] public bool Outdated => Reader < CurrentReader;
 }
 
+/// <summary>Registros que una persona sacó del cálculo, con su justificación. El archivo no cambia y la decisión no se borra: restaurarlos queda anotado.</summary>
+public sealed record Removal(string Id, string FileId, string Wave, List<int> Rows, string Reason, string User, DateTimeOffset At)
+{
+    public string? RestoredBy { get; init; }
+    public DateTimeOffset? RestoredAt { get; init; }
+    [JsonIgnore] public bool Active => RestoredAt is null;
+}
+
 public sealed record ResolutionChoice(Resolution Value, string User);
 
 /// <summary>Decisiones del equipo sobre un estudio. Se guarda completo en SQL Server.</summary>
@@ -44,6 +52,8 @@ public sealed class StudyState
     [JsonIgnore] public byte[] Stamp { get; set; } = [];
     public List<WaveFile> Files { get; set; } = [];
     public List<DefinitionChange> AppliedChanges { get; set; } = [];
+    public List<Removal> Removals { get; set; } = [];
+    public List<int> Removed(string file) => [.. Removals.Where(r => r.Active && r.FileId == file).SelectMany(r => r.Rows).Distinct().Order()];
     /// <summary>Lo que falta en el mapeo para calcular, según el motor.</summary>
     public List<string> Problems { get; set; } = [];
     public bool HasWeight { get; set; }

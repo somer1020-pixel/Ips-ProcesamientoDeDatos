@@ -21,7 +21,7 @@ from ...core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ...core.study import SCALE7, SCALE_NPS, Attribute, Cut, Dataset, Variable
 from ...core.waves import compare_questionnaires
 from ..dimensions import reader as dimensions
-from . import reader, split
+from . import reader, records, split
 from .suggest import COLUMNS, CONCEPTS, MAX_ATTRIBUTES, SCALES, suggest
 
 KEY = re.compile(r"r([0-9a-f]{16})\.([0-9a-f]{16})")
@@ -39,6 +39,8 @@ class WaveFile(BaseModel):
     keep_first: bool = False
     select: split.Selection | None = None
     """Solo si el archivo acumula varias olas: qué casos son de esta."""
+    drop: list[int] = []
+    """Posición, desde 0, de los registros del archivo que la persona eliminó del cálculo."""
 
 
 class MappedVariable(BaseModel):
@@ -119,8 +121,12 @@ def _cases(study: str, file: str) -> pl.DataFrame:
     return pl.read_parquet(file_folder(study, file) / "responses.parquet")
 
 
-def split_preview(study: str, file: str, variable: str | None, date: bool) -> dict[str, Any]:
-    return split.preview(_cases(study, file), _structure(study, file)["variables"], variable, date)
+def split_preview(study: str, file: str, q: split.PreviewRequest) -> dict[str, Any]:
+    return split.preview(_cases(study, file), _structure(study, file)["variables"], q)
+
+
+def find_records(study: str, file: str, q: records.RecordsRequest) -> dict[str, Any]:
+    return records.find(_cases(study, file), _meta(study, file), q)
 
 
 def _meta(study: str, file: str) -> dict[str, dict[str, Any]]:
@@ -138,10 +144,16 @@ class Source:
             loaded[item.file] = _cases(study, item.file)
         self.df = loaded[item.file]
         self.notes: list[list[str]] = _structure(study, item.file).get("notes", [])
-        if item.select is not None:
-            self.df = split.select(self.df, item.select)
+        self.removed = 0
+        if item.select is not None or item.drop:
+            def mine(df: pl.DataFrame) -> pl.DataFrame:
+                return df if item.select is None else split.select(df, item.select)
+
+            everyone = mine(self.df).height
+            self.df = mine(split.without(self.df, item.drop))
+            self.removed = everyone - self.df.height
             if not self.df.height:
-                raise ValueError(f"La ola {item.wave[:4]}-{item.wave[4:]} queda sin casos con esa separación.")
+                raise ValueError(f"La ola {item.wave[:4]}-{item.wave[4:]} queda sin casos.")
             self.meta = {n: v if v["personal"] else {**v, "empty": self.df[n].null_count() == self.df.height} for n, v in self.meta.items()}
             self.notes = [[name, result if severity == "ok" else f"{result}. Cuenta el archivo completo, no solo esta ola", severity] for name, result, severity in self.notes]
         self.hidden: set[str] = set()
@@ -334,7 +346,7 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
             outside_blocking=[k for k, c in outside.items() if c / total > OUT_OF_RANGE_LIMIT],
             bad_weight=bad_weight, weight=weight, empty=[m["name"] for m in s.meta.values() if m["empty"]],
             personal=[m["name"] for m in s.meta.values() if m["personal"]],
-            dates_outside=sum(not d.startswith(month) for d in dates), has_date=bool(dates), variables=len(s.meta), no_answer=states[NO_ANSWER],
+            dates_outside=0 if s.item.select and s.item.select.first and s.item.select.variable == date else sum(not d.startswith(month) for d in dates), removed=s.removed, has_date=bool(dates), variables=len(s.meta), no_answer=states[NO_ANSWER],
             missing=[v.name for v in [*single.values(), *attributes] if v.name not in s.meta],
             texts=int(bool(text and s.has(text))), notes=s.notes, effective=effective_base(frame["weight"].to_numpy()))
     ds = Dataset(key=f"r{study}.{version}", module="CEX", waves=[s.wave for s in sources], responses=pl.concat(frames), synthetic=False, cuts=cuts,
@@ -380,6 +392,8 @@ def validation(report: dict[str, Any], wave: str, previous: int | None, miles: C
 
     r = report
     add("Casos", f"{miles(r['read'])} leídos" + (f", {miles(r['unique'])} con ID único" if r["id_found"] else ""))
+    if r["removed"]:
+        add("Registros eliminados", f"{miles(r['removed'])} no entran al cálculo ni a las salidas. La justificación está en «Eliminar registros»")
     if not r["id_found"]:
         add("Identificador", "Indique en Mapeo qué variable identifica cada encuesta" if not r["id"] else f"Esta ola no tiene la variable {r['id']}", "blocking")
     else:
@@ -480,7 +494,7 @@ def changes(key: str) -> list[dict[str, Any]]:
     applied = {(c.wave, c.kind, tuple(c.names)) for c in definition.changes}
 
     def questions(item: WaveFile) -> dict[str, Any]:
-        earlier = WaveFile(wave=item.wave, file=item.file, select=item.select)
+        earlier = WaveFile(wave=item.wave, file=item.file, select=item.select, drop=item.drop)
         s = Source(study, earlier, definition.model_copy(update={"changes": [c for c in definition.changes if c.kind == "renamed" and c.wave < items[-1].wave]}))
         return {n: {"text": v["label"], "options": dict(v["options"]) if v.get("labeled") else {}, **({"scale": f"{v['low']} a {v['high']}"} if v["low"] is not None else {})}
                 for n, v in s.meta.items() if not v["personal"]}

@@ -43,8 +43,8 @@ public sealed class EngineClient(HttpClient http, IOptions<EngineOptions> option
         Post<WeightReport>("weighting", new { study, wave, choice.Method, choice.Rules, choice.Targets }, ct);
     public Task<WeightOptions> WeightOptions(string study, string wave, CancellationToken ct = default) => Get<WeightOptions>($"studies/{study}/weight-options/{wave}", ct);
     public Task<ImportedFile> Import(string study, string file, CancellationToken ct = default) => Post<ImportedFile>($"real/{study}/files/{file}", new { }, ct);
-    public Task<SplitPreview> Split(string study, string file, string? variable, bool date, CancellationToken ct = default) =>
-        Get<SplitPreview>($"real/{study}/files/{file}/split?date={(date ? "true" : "false")}{(variable is null ? "" : $"&variable={Uri.EscapeDataString(variable)}")}", ct);
+    public Task<SplitPreview> Split(string study, string file, SplitQuery q, CancellationToken ct = default) => Post<SplitPreview>($"real/{study}/files/{file}/split", q, ct);
+    public Task<RecordPage> Records(string study, string file, RecordQuery q, CancellationToken ct = default) => Post<RecordPage>($"real/{study}/files/{file}/records", q, ct);
     public Task<StudyVersion> SaveVersion(string study, StudyDefinition definition, CancellationToken ct = default) => Post<StudyVersion>($"real/{study}/versions", definition, ct);
     public Task<TablesResult> Tables(EngineQuery q, CancellationToken ct = default) => Post<TablesResult>("tables", q, ct);
     public Task<CexDashboard> Cex(EngineQuery q, CancellationToken ct = default) => Post<CexDashboard>("cex", q, ct);

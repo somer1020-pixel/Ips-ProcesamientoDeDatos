@@ -16,10 +16,16 @@
   {
     <p>Procesamiento</p>
     Item("carga", "Carga y validación", WavePath(any, "carga"));
+    if (Shell.Real) { Item("registros", "Eliminar registros", WavePath(any, "registros")); }
     Item("mapeo", "Mapeo de variables", WavePath(any, "mapeo"), Shell.PendingMappings, "por aprobar");
     Item("cambios", "Cambios entre olas", WavePath(bht ?? any, "cambios"), Shell.PendingChanges, "sin resolver");
     Item("ponderacion", "Ponderación", WavePath(any, "ponderacion"));
     if (cex is not null) { Item("abiertas", "Preguntas abiertas", WavePath(cex, "abiertas/P14")); }
+  }
+  @if (!Shell.CanProcess && Shell.Real && any is not null)
+  {
+    <p>Procesamiento</p>
+    Item("registros", "Eliminar registros", WavePath(any, "registros"));
   }
   @if (any is not null)
   {

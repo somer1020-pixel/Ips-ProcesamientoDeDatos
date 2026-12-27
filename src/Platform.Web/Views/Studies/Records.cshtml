@@ -1,0 +1,60 @@
+@model RecordsPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Eliminar registros"; ViewData["Activo"] = "registros";
+    var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}/registros";
+    var p = Model.Page; var q = Model.Query; var filtered = q.Ids.Count > 0 || q.Value is not null;
+    string Short(string s) => s.Length > 60 ? s[..60] + "…" : s;
+    string Head(string name) => State(name) is { Concept: { } c } ? Model.State.Concepts.GetValueOrDefault(c, name) : name;
+    MappingItem? State(string name) => Model.State.Mapping.FirstOrDefault(m => m.Name == name);
+    string Go(int n) => $"{root}?ids={Uri.EscapeDataString(Model.Ids)}&variable={Uri.EscapeDataString(q.Variable ?? "")}&valor={Uri.EscapeDataString(q.Value ?? "")}&pagina={n}";
+    var removed = Model.Removals.Where(r => r.Active).Sum(r => r.Rows.Count);
+    var last = Math.Max(0, (p.Total - 1) / Model.Size);
+}
+<div class="entre"><div class="pila gap4"><h1>Eliminar registros</h1><p class="sub">Ola @Format.Wave(Shell.Wave!) · @Format.Integer(p.InWave) registros en uso. Un registro eliminado sale de todos los cálculos y salidas. El archivo original no cambia y se puede restaurar.</p></div>
+@if (Model.Removals.Count > 0) { <a class="btn sec" href="@root/descargar">Descargar eliminados</a> }</div>
+@if (Model.Error is not null) { <div class="aviso danger" role="alert">@Model.Error</div> }
+<section class="card pila3"><h2>1. Busque los registros</h2>
+<form method="get" action="@root" hx-boost="true" class="fila fin gap16">
+<div class="campo" style="flex: 2 1 240px"><label for="ids">ID, uno o varios separados por coma</label><input id="ids" name="ids" class="inp" value="@Model.Ids"></div>
+<div class="campo" style="flex: 2 1 240px"><label for="variable">Variable</label><select id="variable" name="variable" class="inp" data-auto><option value="">Todas</option>
+@foreach (var m in Model.State.Mapping.Where(m => m is { Personal: false, Empty: false })) { <option value="@m.Name" selected="@(m.Name == q.Variable)">@m.Name@(m.Label != m.Name ? $" · {Short(m.Label)}" : "")</option> }
+</select></div>
+@if (q.Variable is not null)
+{
+<input type="hidden" name="antes" value="@q.Variable">
+<div class="campo" style="flex: 2 1 220px"><label for="valor">Valor</label><select id="valor" name="valor" class="inp" data-auto><option value="">Cualquiera</option>@foreach (var v in p.Values) { <option value="@v.Value" selected="@(v.Value == q.Value)">@Short(v.Label) (@Format.Integer(v.Cases))</option> }</select></div>
+}
+<button class="btn sec">Buscar</button>@if (filtered || q.Variable is not null) { <a class="btn quieto" href="@root">Quitar filtros</a> }
+</form>
+@if (p.MoreValues) { <p class="cap">Se ofrecen los 60 valores más frecuentes.</p> }
+@if (p.Unknown.Count > 0) { <div class="aviso warning">@(p.Unknown.Count == 1 ? "Este ID no está" : $"Estos {p.Unknown.Count} ID no están") en la ola, o ya se @(p.Unknown.Count == 1 ? "eliminó" : "eliminaron"): @string.Join(", ", p.Unknown.Take(20))@(p.Unknown.Count > 20 ? "…" : "")</div> }
+</section>
+<form method="post" action="@root/eliminar" asp-antiforgery="true" class="card pila3">
+<input type="hidden" name="ids" value="@Model.Ids"><input type="hidden" name="variable" value="@q.Variable"><input type="hidden" name="valor" value="@q.Value"><input type="hidden" name="esperados" value="@p.Total">
+<div class="entre"><h2>2. Elija cuáles eliminar</h2><span class="muted">@Format.Integer(p.Total) @(filtered ? "encontrados" : "registros")</span></div>
+@if (p.Rows.Count == 0) { <p class="muted">Ningún registro coincide con la búsqueda.</p> }
+else
+{
+@if (filtered) { <label class="chk"><input type="checkbox" name="todos" value="true"><span>Eliminar los @Format.Integer(p.Total) encontrados@(p.Total > Model.Size ? ", también los de las otras páginas" : "")</span></label> }
+<div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 48px" aria-label="Elegir"></th><th scope="col">ID</th>@foreach (var c in q.Columns) {<th scope="col">@Head(c)</th>}</tr></thead><tbody>
+@foreach (var r in p.Rows) { <tr><td><input type="checkbox" name="fila" value="@r.Row" aria-label="Elegir @r.Id" style="width: 16px; height: 16px"></td><th scope="row" class="mono">@r.Id</th>@foreach (var x in r.Cells) {<td>@x</td>}</tr> }
+</tbody></table></div>
+@if (last > 0) { <div class="fila">@if (Model.Number > 0) { <a class="btn sec mini" href="@Go(Model.Number - 1)">Anterior</a> }<span class="muted">Página @(Model.Number + 1) de @Format.Integer(last + 1)</span>@if (Model.Number < last) { <a class="btn sec mini" href="@Go(Model.Number + 1)">Siguiente</a> }<span class="cap">Lo que elija vale solo para esta página.</span></div> }
+<div class="campo"><label for="motivo">Justificación, obligatoria</label><textarea id="motivo" name="motivo" class="inp" rows="3" minlength="15" maxlength="1000" required aria-describedby="motivo-ayuda" style="padding: 8px 12px; min-height: 84px"></textarea><p id="motivo-ayuda" class="cap">Explique por qué se eliminan, en 15 caracteres o más. Quedará con su nombre, @Shell.User.Name, y la fecha. No escriba datos personales de quienes respondieron.</p></div>
+<div class="fila"><button class="btn peligro" data-confirm="Los registros elegidos saldrán de los cálculos y las salidas. ¿Eliminarlos?">Eliminar registros</button></div>
+}
+</form>
+<section class="card pila3"><div class="entre"><h2>Eliminados de este archivo</h2>@Ui.Badge("neutral", removed == 1 ? "1 fuera del cálculo" : $"{Format.Integer(removed)} fuera del cálculo")</div>
+@if (Model.Removals.Count == 0) { <p class="muted">No se ha eliminado ningún registro.</p> }
+else
+{
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 12%">Ola</th><th scope="col" class="n" style="width: 12%">Registros</th><th scope="col" style="width: 38%">Justificación</th><th scope="col" style="width: 22%">Quién y cuándo</th><th scope="col" style="width: 16%">Estado</th></tr></thead><tbody>
+@foreach (var r in Model.Removals)
+{
+<tr><th scope="row">@Format.Wave(r.Wave)</th><td class="n">@Format.Integer(r.Rows.Count)</td><td>@r.Reason</td><td>@r.User<br><span class="cap">@Format.DateTime(r.At)</span></td>
+<td>@if (r.Active) { <form method="post" action="@root/restaurar" asp-antiforgery="true" data-confirm="@Format.Integer(r.Rows.Count) registros volverán al cálculo. ¿Restaurarlos?"><input type="hidden" name="eliminacion" value="@r.Id"><button class="btn sec mini">Restaurar</button></form> } else { @Ui.Badge("neutral", "Restaurado")<br><span class="cap">@r.RestoredBy, @Format.DateTime(r.RestoredAt!.Value)</span> }</td></tr>
+}
+</tbody></table></div>
+}
+</section>
