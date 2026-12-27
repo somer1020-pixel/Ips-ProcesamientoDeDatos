@@ -302,3 +302,12 @@ def test_entrevista_sin_completar(api, tmp_path):
 def test_telefonos_guardados_como_texto(name, value, personal):
     from engine.readers.spss.reader import is_personal
     assert is_personal(name, name, pl.Series([value] * 20), False) is personal
+
+
+def test_el_informe_trae_la_lista_completa_de_variables_vacias(api, tmp_path):
+    read = load(api, tmp_path, "uno").json()
+    key = api.post(f"/real/{STUDY}/versions", json=dict(waves=[dict(wave="202610", file=A)], variables=approved(read), changes=[])).json()["key"]
+    check = {c["name"]: c for c in api.get(f"/studies/{key}/validation/202610").json()["checks"]}
+    empty = check["Variables vacías"]
+    assert empty["items"] == [f"RESERVA{i}" for i in range(1, 9)] and empty["result"].endswith("y 2 más sin respuestas")
+    assert check["Casos"]["items"] == []

@@ -4,6 +4,7 @@
     ViewData["Title"] = "Carga y validación"; ViewData["Activo"] = "carga";
     var study = Shell.Study!; var wave = Format.Wave(Shell.Wave!); var root = $"/estudios/{study.Id}/olas/{wave}";
     var r = Model.Report; var u = Model.File.Upload; var blocked = r.Blocking > 0; var pending = Model.State.PendingMappings;
+    var labels = Model.State.Mapping.ToDictionary(m => m.Name, m => m.Label);
 }
 <div class="entre"><div class="pila gap4"><h1>Carga y validación</h1><p class="sub">Ola @wave. El archivo original se guarda sin cambios.</p></div>
 <div class="fila"><a class="btn sec" href="/estudios/@study.Id/nueva-ola?ola=@wave">Reemplazar ola</a><a class="btn sec" href="/estudios/@study.Id/nueva-ola">Cargar otra ola</a><a class="btn" href="@root/mapeo">@(pending > 0 ? "Continuar al mapeo" : "Ver mapeo")</a></div></div>
@@ -33,7 +34,7 @@
 <form method="post" action="@root/carga/duplicados" asp-antiforgery="true" hx-boost="true" data-confirm="Se conservará el primer registro de @r.Duplicates.Count ID. ¿Continuar?"><button class="btn sec mini">Conservar el primero</button></form></div>
 }
 <div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 26%">Control</th><th scope="col" style="width: 48%">Resultado</th><th scope="col" style="width: 26%">Efecto</th></tr></thead><tbody>
-@foreach (var c in r.Checks) { <tr><th scope="row">@c.Name</th><td>@c.Result</td><td>@(c.Severity switch { "blocking" => Ui.Badge("danger", "Bloquea"), "warning" => Ui.Badge("warning", "Advertencia"), _ => Ui.Badge("success", "Correcto") })</td></tr> }
+@foreach (var c in r.Checks) { <tr><th scope="row">@c.Name</th><td>@c.Result@if (c.Items is { Count: > 0 } items) {<details><summary>Ver las @items.Count</summary><ul class="pila gap4" style="padding: 8px 0 0 18px">@foreach (var name in items) {<li><span class="mono">@name</span>@if (labels.TryGetValue(name, out var label) && label != name) {<span class="cap"> @(label.Length > 90 ? label[..90] + "…" : label)</span>}</li>}</ul></details>}</td><td>@(c.Severity switch { "blocking" => Ui.Badge("danger", "Bloquea"), "warning" => Ui.Badge("warning", "Advertencia"), _ => Ui.Badge("success", "Correcto") })</td></tr> }
 </tbody></table></div>
 <div class="fila"><a class="btn sec mini" href="@root/carga/informe">Descargar informe</a><span class="cap">Las advertencias permiten seguir.</span></div></section>
 </div></div>

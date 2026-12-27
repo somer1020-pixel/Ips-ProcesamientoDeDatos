@@ -349,10 +349,11 @@ def blocking(report: dict[str, Any]) -> int:
 
 
 def validation(report: dict[str, Any], wave: str, previous: int | None, miles: Callable[[int], str]) -> dict[str, Any]:
-    checks: list[dict[str, str]] = []
+    checks: list[dict[str, Any]] = []
 
-    def add(name: str, result: str, severity: str = "ok") -> None:
-        checks.append(dict(name=name, result=result, severity=severity))
+    def add(name: str, result: str, severity: str = "ok", items: list[str] | None = None) -> None:
+        """`items`: la lista completa cuando el resultado solo nombra las primeras."""
+        checks.append(dict(name=name, result=result, severity=severity, items=items if items and len(items) > 6 else []))
 
     def listing(items: list[str]) -> str:
         return ", ".join(items[:6]) + (f" y {len(items) - 6} más" if len(items) > 6 else "")
@@ -374,13 +375,13 @@ def validation(report: dict[str, Any], wave: str, previous: int | None, miles: C
             "blocking" if r["bad_weight"] else "ok")
     out = [f"{k}: {miles(c)} casos" for k, c in r["outside"].items()]
     add("Notas fuera de la escala", f"{listing(out)}. Revise la escala en Mapeo; esos casos no entran al cálculo" if out else "0 casos",
-        "blocking" if r["outside_blocking"] else "warning" if out else "ok")
+        "blocking" if r["outside_blocking"] else "warning" if out else "ok", out)
     if r["missing"]:
-        add("Variables que faltan en esta ola", f"{listing(r['missing'])}: se tratan como «No se preguntó»", "warning")
-    add("Variables vacías", f"{listing(r['empty'])} sin respuestas" if r["empty"] else "Ninguna", "warning" if r["empty"] else "ok")
+        add("Variables que faltan en esta ola", f"{listing(r['missing'])}: se tratan como «No se preguntó»", "warning", r["missing"])
+    add("Variables vacías", f"{listing(r['empty'])} sin respuestas" if r["empty"] else "Ninguna", "warning" if r["empty"] else "ok", r["empty"])
     if r["has_date"]:
         add("Fechas fuera de la ola", f"{miles(r['dates_outside'])} encuestas fuera de {wave[:4]}-{wave[4:]}" if r["dates_outside"] else "0 casos", "warning" if r["dates_outside"] else "ok")
-    add("Datos personales", f"{listing(r['personal'])}: no se copian al cálculo ni a las salidas" if r["personal"] else "No se detectaron. Revise que ninguna variable identifique personas", "ok" if r["personal"] else "warning")
+    add("Datos personales", f"{listing(r['personal'])}: no se copian al cálculo ni a las salidas" if r["personal"] else "No se detectaron. Revise que ninguna variable identifique personas", "ok" if r["personal"] else "warning", r["personal"])
     for note in r["notes"]:
         add(*note)
     if previous:

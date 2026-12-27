@@ -143,7 +143,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     {
         var r = await engine.Validation(Study.DatasetKey!, Wave, State.DuplicatesResolved, ct);
         static string Cell(string s) => $"\"{s.Replace("\"", "\"\"")}\"";
-        var text = "Control;Resultado;Efecto\r\n" + string.Concat(r.Checks.Select(c => $"{Cell(c.Name)};{Cell(c.Result)};{(c.Severity == "blocking" ? "Bloquea" : c.Severity == "warning" ? "Advertencia" : "Correcto")}\r\n"));
+        var text = "Control;Resultado;Efecto;Lista completa\r\n" + string.Concat(r.Checks.Select(c => $"{Cell(c.Name)};{Cell(c.Result)};{(c.Severity == "blocking" ? "Bloquea" : c.Severity == "warning" ? "Advertencia" : "Correcto")};{Cell(string.Join(", ", c.Items ?? []))}\r\n"));
         return File([.. System.Text.Encoding.UTF8.Preamble, .. System.Text.Encoding.UTF8.GetBytes(text)], "text/csv; charset=utf-8", $"validacion_{Format.Wave(Wave)}.csv");
     }
 

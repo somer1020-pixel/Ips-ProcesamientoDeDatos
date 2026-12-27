@@ -166,6 +166,7 @@ function totp(key) {
   await approveRest(`${dimensions}/olas/2026-10`);
   await visit(`${dimensions}/olas/2026-10/mapeo?variable=${encodeURIComponent('P4[{espera}].nota')}`, '28-dimensions-mapeo');
   await visit(`${dimensions}/olas/2026-10/carga`, '29-dimensions-carga');
+  await page.click('summary:has-text("Ver las 8")'); assert.ok(await page.locator('li:has-text("RESERVA8")').isVisible(), 'lista completa de variables vacías'); await check('29b-variables-vacias');
   await visit(`${dimensions}/cex`, '30-dimensions-dashboard');
   assert.ok((await page.innerText('main')).includes('63,2%'), 'mismo Top 2 Box que en SPSS');
   await page.setViewportSize({ width: 390, height: 844 });

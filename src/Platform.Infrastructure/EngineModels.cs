@@ -7,7 +7,7 @@ public record EngineHealth(string Status, string Version);
 public record Overview(string Study, string Module, List<OverviewWave> Waves);
 public record OverviewWave(string Wave, int Cases, double Effective);
 
-public record Check(string Name, string Result, string Severity);
+public record Check(string Name, string Result, string Severity, List<string>? Items = null);
 public record ReadItem(string Name, int Value);
 public record ValidationReport(List<Check> Checks, List<ReadItem> Reading, List<string> Duplicates, int Blocking, int Warnings, int Ok);
 

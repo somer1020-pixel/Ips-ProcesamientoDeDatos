@@ -165,6 +165,13 @@ public sealed partial class RealTests : IAsyncLifetime
         Assert.Contains("22,2", dashboard);
         Assert.Contains("Correspondencia MDD y DDF", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
 
+        // El informe nombra las primeras y despliega la lista completa, también en la descarga.
+        var report = await app.Services.GetRequiredService<EngineClient>().Validation(Study().DatasetKey!, "202610", false, TestContext.Current.CancellationToken);
+        var empty = report.Checks.Single(c => c.Name == "Variables vacías").Items!;
+        Assert.Equal(store.State(Study()).Mapping.Where(m => m.Empty).Select(m => m.Name).Order(), empty.Order());
+        Assert.Contains($"Ver las {empty.Count}", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
+        Assert.Contains(string.Join(", ", empty), await admin.Html($"/estudios/{id}/olas/2026-10/carga/informe"));
+
         // Volver a leer el mismo archivo propone la escala que antes no se reconocía y conserva lo aprobado.
         await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Mapping = [.. x.Mapping.Select(m => m.Name == "P2" ? m with { Concept = null, Scale = null, Status = MappingStatus.Unmapped } : m)], TestContext.Current.CancellationToken);
         Assert.Contains("Ola 2026-10 reemplazada", await Upload(admin, id, "2026-10", mdd, replace: true, second: ddf));
