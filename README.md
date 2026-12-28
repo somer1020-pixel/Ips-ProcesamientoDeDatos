@@ -18,6 +18,8 @@ Funciona de dos maneras:
 5. En Administración, cree un cliente. En Estudios, cree el estudio y cargue su primera ola: un `.sav` o `.zsav`, o el `.mdd` y el `.ddf` juntos.
 6. En Mapeo, apruebe o corrija cada sugerencia. Cuando no queda ninguna pendiente, el dashboard, las tablas, los drivers y los entregables usan sus casos.
 
+Para un trimestre fijo o móvil, o el acumulado del año, use el selector «Periodo». Las encuestas de sus olas se calculan como una sola base. En Ponderación, el mismo selector permite darle su propio peso.
+
 Los datos quedan en `%LOCALAPPDATA%\ProcesamientoDeDatos` y en la base LocalDB `ProcesamientoDeDatos` de su equipo.
 
 Sin Visual Studio:

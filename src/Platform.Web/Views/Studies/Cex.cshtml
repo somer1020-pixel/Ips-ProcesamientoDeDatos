@@ -1,9 +1,9 @@
 @model CexPage
 @inject Shell Shell
 @{
-    ViewData["Title"] = "Dashboard CEX"; ViewData["Activo"] = "cex";
+    ViewData["Title"] = "Dashboard CEX"; ViewData["Activo"] = "cex"; ViewData["Comparar"] = true;
     var d = Model.Data; var b = Model.Bar; var study = Shell.Study!; var wave = Format.Wave(b.Wave); var root = $"/estudios/{study.Id}/cex";
-    ViewData["Contexto"] = $"{study.ClientName} · {study.Name} · Ola {wave}";
+    ViewData["Contexto"] = $"{study.ClientName} · {study.Name} · {Period.Title(b.Info.Code)}";
     var box = d.About.Cuts.TryGetValue("sat", out var sat) ? $"Top {sat.Boxes} Box" : "Satisfacción";
     void Journey(string first, List<JourneyRow> rows)
     {
@@ -15,8 +15,8 @@
         </tbody></table></div>
     }
 }
-<div class="entre"><div class="pila gap4"><h1>Dashboard CEX</h1><p class="sub">@study.Name · Ola @wave · @Format.Integer(d.Cases) casos, base efectiva @Format.Integer(d.Effective)@(d.Waves.Count > 1 ? $" · agrupa {d.Waves.Count} olas" : "")</p></div>
-@if (Shell.CanDeliver) { <div class="fila"><a class="btn" href="/estudios/@study.Id/olas/@wave/entregables">Preparar publicación</a></div> }</div>
+<div class="entre"><div class="pila gap4"><h1>Dashboard CEX</h1><p class="sub">@study.Name · @Period.Title(b.Info.Code) · @Format.Integer(d.Cases) casos, base efectiva @Format.Integer(d.Effective)@(d.Waves.Count > 1 ? $" · agrupa {d.Waves.Count} olas" : "")</p></div>
+@if (Shell.CanDeliver) { <div class="fila"><a class="btn" href="/estudios/@study.Id/olas/@wave/entregables@(b.Period == "wave" ? "" : $"?periodo={b.Period}")">Preparar publicación</a></div> }</div>
 <partial name="_Blocked" model="b" />
 <form method="get" action="@root" hx-boost="true" class="fila card fin gap16"><partial name="_PeriodFilters" model="b" />
 @foreach (var (name, label, key, options) in new[] { ("zona", "Zona", "zone", d.About.Filters["zone"]), ("edad", "Edad", "age", d.About.Filters["age"]) }.Where(f => f.Item4.Count > 0))
@@ -24,17 +24,18 @@
 <div class="campo f1"><label for="@name">@label</label><select id="@name" name="@name" class="inp" data-auto><option value="">Todas</option>@foreach (var o in options) {<option selected="@(b.Filters.GetValueOrDefault(key) == o)">@o</option>}</select></div>
 }
 <a class="btn sec" href="@root">Quitar filtros</a></form>
+<partial name="_PeriodNote" model="b.Info" />
 <nav aria-label="Secciones del dashboard" class="fila anclas"><a href="#resumen">Resumen</a><a href="#tendencias">Tendencias</a><a href="#atributos">Atributos</a><a href="#journey">Journey</a><a href="#lealtad">Lealtad y riesgo de fuga</a><a href="#verbatims">Verbatims</a></nav>
 <div id="resumen"><partial name="_Kpis" model="d" /></div>
-<div class="g2"><section class="card pila3" id="tendencias"><h2>@box y NPS por ola</h2>
+<div class="g2"><section class="card pila3" id="tendencias"><h2>@box y NPS por @(b.Period == "q" ? "trimestre" : "ola")</h2>
 @{
     var values = d.Trend.SelectMany(t => new[] { t.Top, t.Nps }).Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty(0).ToList();
-    var spec = Ui.Data(new { type = "line", labels = d.Trend.Select(t => $"{Format.Month(t.Wave)[..3]} {t.Wave[2..4]}"), min = Math.Min(0, Math.Floor(values.Min() / 20) * 20), max = Math.Ceiling((values.Max() + 1) / 20) * 20,
+    var spec = Ui.Data(new { type = "line", labels = d.Trend.Select(t => Period.Point(t.Wave)), min = Math.Min(0, Math.Floor(values.Min() / 20) * 20), max = Math.Ceiling((values.Max() + 1) / 20) * 20,
         series = new object[] { new { name = box, values = d.Trend.Select(t => t.Top) }, new { name = "NPS", values = d.Trend.Select(t => t.Nps) } } });
 }
-<div class="grafico" role="img" aria-label="@box y NPS en las últimas @d.Trend.Count olas" data-chart="@spec"></div>
-<p class="cap">@box en porcentaje; NPS en puntos de −100 a 100. Una ola con base insuficiente corta la línea.</p></section>
-<section class="card pila3" id="atributos"><div class="entre"><h2>Satisfacción por atributo</h2><a href="/estudios/@study.Id/drivers?ola=@wave">Ver drivers</a></div>
+<div class="grafico" role="img" aria-label="@box y NPS en @d.Trend.Count periodos" data-chart="@spec"></div>
+<p class="cap">@box en porcentaje; NPS en puntos de −100 a 100. Un periodo con base insuficiente corta la línea.@(b.Period is "wave" or "q" ? "" : $" Cada punto junta las encuestas de su {Period.All.First(k => k.Kind == b.Period).Name.ToLowerInvariant()}.")</p></section>
+<section class="card pila3" id="atributos"><div class="entre"><h2>Satisfacción por atributo</h2><a href="/estudios/@study.Id/drivers?ola=@wave&periodo=@b.Period">Ver drivers</a></div>
 <partial name="_Attributes" model="d.Attributes.OrderByDescending(a => a.Suppressed ? -1 : a.Top).ToList()" />
 <p class="cap">@d.About.AttributeNote. Base: quienes evaluaron el atributo.</p></section></div>
 <div class="g2"><section class="card pila3" id="journey"><h2>Journey por canal</h2>@if (d.ByChannel.Count > 0) { Journey("Canal", d.ByChannel); } else { <p class="muted">Ninguna variable está asociada a «Canal».</p> }<p class="cap">(!) Base con advertencia. Brecha frente al total mostrado.</p></section>
@@ -45,4 +46,4 @@
 <section class="card pila3" id="verbatims"><div class="entre"><h2>Verbatims autorizados</h2>@Ui.Badge("neutral", $"{Format.Integer(Model.Quotes.Sum(q => q.Cases))} de {Format.Integer(Model.Answered)}")</div>
 @foreach (var q in Model.Quotes.Take(3)) { <blockquote class="cita">«@q.Text»<br><span class="cap">@q.Codes</span></blockquote> }
 @if (!d.About.HasText) { <p class="muted">Ninguna variable está asociada a «Comentario abierto».</p> }
-else if (Model.Quotes.Count == 0) { <p class="muted">Ninguna respuesta de esta ola está revisada. Solo lo revisado aparece aquí.</p>@if (Shell.CanProcess) {<div><a class="btn sec" href="/estudios/@study.Id/olas/@wave/abiertas/P14">Revisar respuestas</a></div>} }</section></div>
+else if (Model.Quotes.Count == 0) { <p class="muted">Ninguna respuesta de @(b.Period == "wave" ? "esta ola" : "este periodo") está revisada. Solo lo revisado aparece aquí.</p>@if (Shell.CanProcess) {<div><a class="btn sec" href="/estudios/@study.Id/olas/@wave/abiertas/P14">Revisar respuestas</a></div>} }</section></div>

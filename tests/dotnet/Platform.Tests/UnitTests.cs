@@ -8,6 +8,32 @@ using Xunit;
 
 namespace Platform.Tests;
 
+public class PeriodTests
+{
+    [Theory]
+    [InlineData("wave", "202611", "2026-11", "la ola 2026-11", "202610", "2026-11", 1)]
+    [InlineData("q", "2026T4", "T4 2026", "el trimestre T4 2026", "2026T3", "2026-T4", 3)]
+    [InlineData("m3", "3M2611", "sep–nov 2026", "el trimestre móvil sep–nov 2026", "3M2608", "2026-11_movil3", 3)]
+    [InlineData("m12", "1Y2611", "dic 2025–nov 2026", "el año móvil dic 2025–nov 2026", "1Y2511", "2026-11_movil12", 12)]
+    [InlineData("ytd", "YT2611", "ene–nov 2026", "el acumulado ene–nov 2026", "YT2511", "2026-11_YTD", 11)]
+    public void CodesNamesAndComparison(string kind, string code, string name, string the, string previous, string slug, int months)
+    {
+        Assert.Equal(code, Period.Code("202611", kind));
+        Assert.Equal((kind, name, the, previous, slug, months), (Period.KindOf(code), Period.Name(code), Period.The(code), Period.Previous(code), Period.Slug(code), Period.MonthsOf(code).Count));
+        Assert.Empty(Period.MonthsOf(code).Intersect(Period.MonthsOf(previous)));
+    }
+
+    [Fact]
+    public void QuarterDoesNotDependOnTheWave()
+    {
+        Assert.Equal(["2026T1", "2026T1", "2026T1", "2026T2"], new[] { "202601", "202602", "202603", "202604" }.Select(w => Period.Code(w, "q")));
+        Assert.Equal("2025T4", Period.Previous("2026T1"));
+        Assert.Equal("202612", Period.End("2026T4"));
+        Assert.Equal("wave", Period.Kind("<script>"));
+        Assert.Equal("Trimestre T4 2026", Period.Title("2026T4"));
+    }
+}
+
 public class FormatTests
 {
     [Theory]

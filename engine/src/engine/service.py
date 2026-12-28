@@ -13,7 +13,7 @@ from .core.bases import effective_base
 from .core.rules import Rules
 from .core.study import Attribute, Dataset, Variable
 from .core.validation import miles, validate
-from .core.waves import Period, compare_questionnaires, resolve_period
+from .core.waves import Period, compare_questionnaires, period_code, period_title, previous_period, resolve_period
 from .modules.bht import indicators as bht
 from .modules.cex import indicators as cex
 from .readers.spss import study as real
@@ -26,8 +26,8 @@ class NotFound(LookupError):
 
 
 class WeightChoice(BaseModel):
-    """Peso elegido para una ola. Sin elección se usa el peso que trae el estudio."""
-    method: Literal["none", "existing", "cells", "rim"] = "rim"
+    """Peso elegido para una ola o un periodo. Sin elección, una ola usa el peso del estudio y un periodo («waves») el de cada ola."""
+    method: Literal["none", "existing", "cells", "rim", "waves"] = "rim"
     targets: dict[str, dict[str, float]] | None = None
     rules: Rules = Rules()
 
@@ -41,6 +41,7 @@ class Query(BaseModel):
     filters: dict[Literal["sex", "zone", "age", "channel", "reason", "category_user"], str] = {}
     rules: Rules = Rules()
     weights: dict[str, WeightChoice] = {}
+    """Por ola (202611) o por periodo (2026T4)."""
 
 
 class TablesRequest(Query):
@@ -57,6 +58,9 @@ class TablesRequest(Query):
 class WeightingRequest(WeightChoice):
     study: str
     wave: str
+    period: Period = "wave"
+    waves: list[str] = []
+    weights: dict[str, WeightChoice] = {}
 
 
 class DriversRequest(Query):
@@ -90,8 +94,7 @@ def dataset(key: str) -> Dataset:
     return _synthetic(key)
 
 
-def _slice(df: pl.DataFrame, waves: list[str], filters: dict[str, str]) -> pl.DataFrame:
-    df = df.filter(pl.col("wave").is_in(waves))
+def _filter(df: pl.DataFrame, filters: dict[str, str]) -> pl.DataFrame:
     for column, value in filters.items():
         if column not in df.columns:
             raise ValueError(f"El filtro «{column}» no existe en este estudio.")
@@ -99,14 +102,36 @@ def _slice(df: pl.DataFrame, waves: list[str], filters: dict[str, str]) -> pl.Da
     return df
 
 
-def _periods(q: Query) -> tuple[list[str], list[str], list[str]]:
-    """Olas disponibles, del periodo y del periodo de referencia (la ola anterior)."""
+def _periods(q: Query) -> tuple[list[str], list[str], list[str], str]:
+    """Olas disponibles, del periodo y del periodo de comparación, y una ola que identifica a este último."""
     available = [w for w in dataset(q.study).waves if w in q.waves]
     current = resolve_period(available, q.wave, q.period)
     if not current:
         raise NotFound("La ola pedida no está disponible.")
-    i = available.index(q.wave)
-    return available, current, resolve_period(available, available[i - 1], q.period) if i else []
+    wave, previous = previous_period(available, q.wave, q.period)
+    return available, current, previous, wave
+
+
+def _own_weight(q: Query, wave: str, period: Period) -> WeightChoice | None:
+    choice = None if period == "wave" else q.weights.get(period_code(wave, period))
+    return None if choice is None or choice.method == "waves" else choice
+
+
+def period_rows(q: Query, waves: list[str], wave: str, period: Period | None = None) -> pl.DataFrame:
+    """Las encuestas del periodo como una sola base. Con peso propio se ponderan juntas; si no, cada una conserva el de su ola."""
+    period = period or q.period
+    choice = _own_weight(q, wave, period)
+    if choice is None:
+        return responses(q, waves)
+    ds = dataset(q.study)
+    df = ds.responses.filter(pl.col("wave").is_in(waves))
+    try:
+        result, *_ = _weigh(ds, df, choice)
+    except ValueError as e:
+        raise ValueError(f"El peso de {period_title(wave, period)} no se puede usar: {e} Defínalo de nuevo en Ponderación.") from e
+    if not result.converged:
+        raise ValueError(f"El peso de {period_title(wave, period)} no converge y no se puede usar. Defínalo de nuevo en Ponderación.")
+    return df.with_columns(pl.Series("weight", result.weights))
 
 
 def overview(study: str) -> dict[str, Any]:
@@ -212,10 +237,10 @@ def _weigh(ds: Dataset, df: pl.DataFrame, choice: WeightChoice) -> tuple[weighti
     return weighting.rim(variables, targets, r.weight_min, r.weight_max, r.max_iterations, r.tolerance), variables, targets
 
 
-def weight_options(study: str, wave: str) -> dict[str, Any]:
+def weight_options(study: str, waves: list[str]) -> dict[str, Any]:
     """Categorías que admiten metas, con su distribución sin ponderar. Las metas las escribe la persona."""
     ds = dataset(study)
-    df = ds.responses.filter(pl.col("wave") == wave)
+    df = ds.responses.filter(pl.col("wave").is_in(waves))
     if not df.height:
         raise NotFound("La ola pedida no existe.")
     names = [c for c in ("sex", "age", "zone", "channel") if c in ds.options]
@@ -234,11 +259,11 @@ def weight_options(study: str, wave: str) -> dict[str, Any]:
     return dict(has_weight=ds.has_weight, synthetic=ds.synthetic, variables=out)
 
 
-def responses(q: Query) -> pl.DataFrame:
+def responses(q: Query, waves: list[str]) -> pl.DataFrame:
     """Respuestas con el peso vigente de cada ola."""
     ds = dataset(q.study)
-    df = ds.responses
-    if not q.weights:
+    df = ds.responses.filter(pl.col("wave").is_in(waves))
+    if not df.height or not any(w in q.weights for w in waves):
         return df
     parts = []
     for (wave,), part in df.group_by("wave", maintain_order=True):
@@ -251,21 +276,29 @@ def responses(q: Query) -> pl.DataFrame:
     return pl.concat(parts)
 
 
-def brands(q: Query) -> pl.DataFrame:
+def brands(q: Query, waves: list[str], wave: str, period: Period | None = None) -> pl.DataFrame:
     df = dataset(q.study).brand
     if df is None:
         raise ValueError("Este estudio no es BHT.")
+    df = df.filter(pl.col("wave").is_in(waves))
     if q.weights:
-        df = df.drop("weight").join(responses(q).select("id", "wave", "weight"), on=["id", "wave"], how="left")
+        df = df.drop("weight").join(period_rows(q, waves, wave, period).select("id", "wave", "weight"), on=["id", "wave"], how="left")
     return bht.with_totals(df)
 
 
 def weight(req: WeightingRequest) -> dict[str, Any]:
     ds = dataset(req.study)
-    df = ds.responses.filter(pl.col("wave") == req.wave)
-    if not df.height:
+    waves = resolve_period([w for w in ds.waves if not req.waves or w in req.waves], req.wave, req.period)
+    if not waves:
         raise NotFound("La ola pedida no existe.")
-    result, variables, targets = _weigh(ds, df, req)
+    if req.method == "waves":
+        if req.period == "wave":
+            raise ValueError("«De cada ola» solo sirve para un periodo de varias olas.")
+        df = responses(Query(study=req.study, waves=waves, wave=req.wave, weights=req.weights), waves)
+        result, variables, targets = weighting.WeightResult(df["weight"].to_numpy(), 0, True), {}, {}
+    else:
+        df = ds.responses.filter(pl.col("wave").is_in(waves))
+        result, variables, targets = _weigh(ds, df, req)
     if float(result.weights.sum()) <= 0:
         raise ValueError("El peso no tiene valores positivos.")
     w, n = result.weights, df.height
@@ -329,13 +362,13 @@ def banner_tables(req: TablesRequest, on_table=None) -> dict[str, Any]:
     unknown = [x for x in req.questions if x not in by_q] + [x for x in req.banners if x not in by_b]
     if unknown:
         raise ValueError(f"El plan pide elementos que no existen: {', '.join(unknown)}.")
-    available, current, previous = _periods(req)
-    if req.reference:
+    available, current, previous, before = _periods(req)
+    if req.reference and req.period == "wave":
         if req.reference not in available:
             raise NotFound("La ola de referencia no está disponible.")
-        previous = [req.reference]
-    df = responses(req)
-    now, ref = _slice(df, current, req.filters), _slice(df, previous, req.filters) if previous else None
+        before, previous = req.reference, [req.reference]
+    now = _filter(period_rows(req, current, req.wave), req.filters)
+    ref = _filter(period_rows(req, previous, before), req.filters) if previous else None
     out = []
     for i, q in enumerate(req.questions):
         question = by_q[q]
@@ -346,7 +379,7 @@ def banner_tables(req: TablesRequest, on_table=None) -> dict[str, Any]:
                                 show95=req.show95, show90=req.show90, correct=req.correct, rules=req.rules))
         if on_table:
             on_table(i + 1, len(req.questions))
-    return dict(tables=out, reference=previous[-1] if previous else None)
+    return dict(tables=out, reference=period_code(before, req.period) if previous else None)
 
 
 def cex_dashboard(q: Query) -> dict[str, Any]:
@@ -355,18 +388,18 @@ def cex_dashboard(q: Query) -> dict[str, Any]:
         raise ValueError("Este estudio no es CEX.")
     if not ds.cuts:
         raise ValueError("Falta asociar satisfacción general, recomendación o esfuerzo en Mapeo.")
-    available, current, previous = _periods(q)
-    all_rows = responses(q)
-    df = _slice(all_rows, current, q.filters)
-    ref = _slice(all_rows, previous, q.filters) if previous else None
-    until = available[: available.index(q.wave) + 1][-12:]
+    available, current, previous, before = _periods(q)
+    df = _filter(period_rows(q, current, q.wave), q.filters)
+    ref = _filter(period_rows(q, previous, before), q.filters) if previous else None
     trend = []
-    for w in until:
-        d = _slice(all_rows, resolve_period(available, w, q.period), q.filters)
+    # Un punto por ola o, en trimestres fijos, uno por trimestre: cada uno se calcula con sus encuestas juntas.
+    points = {period_code(w, "q") if q.period == "q" else w: w for w in available if w <= current[-1]}
+    for code, w in list(points.items())[-12:]:
+        d = _filter(period_rows(q, resolve_period(available, w, q.period), w), q.filters)
         s = cex.satisfaction(d, q.rules, ds.cuts["sat"]) if "sat" in ds.cuts else {}
         n = cex.nps(d, q.rules, ds.cuts["nps"]) if "nps" in ds.cuts else {}
-        trend.append(dict(wave=w, top=s.get("top"), nps=n.get("net")))
-    return dict(cases=df.height, effective=effective_base(df["weight"].to_numpy()), waves=current, reference=previous[-1] if previous else None,
+        trend.append(dict(wave=code, top=s.get("top"), nps=n.get("net")))
+    return dict(cases=df.height, effective=effective_base(df["weight"].to_numpy()), waves=current, reference=period_code(before, q.period) if previous else None,
                 cards=cex.cards(df, ref, q.rules, ds.cuts), trend=trend, attributes=cex.attributes(df, q.rules, ds.attributes),
                 by_channel=cex.journey(df, "channel", ds.options.get("channel", []), q.rules, ds.cuts),
                 by_zone=cex.journey(df, "zone", ds.options.get("zone", []), q.rules, ds.cuts), about=about(ds))
@@ -389,11 +422,11 @@ def about(ds: Dataset) -> dict[str, Any]:
 def cex_combinations(q: Query, channels: list[str | None], zones: list[str | None]):
     """Resumen por canal y zona, sin repetir la carga ni la ponderación."""
     ds = dataset(q.study)
-    _, current, _ = _periods(q)
-    rows = _slice(responses(q), current, {})
+    _, current, *_ = _periods(q)
+    rows = period_rows(q, current, q.wave)
     for channel in channels:
         for zone in zones:
-            df = _slice(rows, current, {k: v for k, v in (("channel", channel), ("zone", zone)) if v is not None})
+            df = _filter(rows, {k: v for k, v in (("channel", channel), ("zone", zone)) if v is not None})
             yield channel, zone, df.height, cex.cards(df, None, q.rules, ds.cuts), cex.attributes(df, q.rules, ds.attributes)
 
 
@@ -401,11 +434,11 @@ def driver_analysis(q: DriversRequest) -> dict[str, Any]:
     ds = dataset(q.study)
     if ds.module != "CEX":
         raise ValueError("Los drivers se calculan en estudios CEX.")
-    _, current, _ = _periods(q)
-    df = _slice(responses(q), current, q.filters)
+    _, current, *_ = _periods(q)
+    df = _filter(period_rows(q, current, q.wave), q.filters)
     used = [a for a in ds.attributes if df.filter(pl.col(a.column) >= 0).height >= q.rules.min_base]
     if "sat" not in ds.cuts or len(used) < 2:
-        raise ValueError("Los drivers necesitan la satisfacción general y al menos dos atributos con base suficiente en esta ola.")
+        raise ValueError("Los drivers necesitan la satisfacción general y al menos dos atributos con base suficiente en este periodo.")
     if len(used) > MAX_DRIVERS:
         raise ValueError(f"El reparto exacto de Shapley admite hasta {MAX_DRIVERS} atributos y el estudio tiene {len(used)}. Deje los demás sin concepto en Mapeo.")
     y, x = cex.driver_matrix(df, used)
@@ -442,24 +475,20 @@ def bht_dashboard(q: Query) -> dict[str, Any]:
     ds = dataset(q.study)
     if ds.brand is None:
         raise ValueError("Este estudio no es BHT.")
-    available, current, _ = _periods(q)
-    brand = brands(q)
-    df = _slice(brand, current, q.filters)
+    available, current, *_ = _periods(q)
+    df = _filter(brands(q, current, q.wave), q.filters)
     main = [(c, syn.BRANDS[c], df.filter(pl.col("brand") == c)) for c in syn.MAIN_BRANDS]
-    until = [w for w in available if w <= q.wave]
-    quarter = lambda w: f"{(int(w[4:]) - 1) // 3 + 1}T{w[2:4]}"  # noqa: E731
-    order = list(dict.fromkeys(quarter(w) for w in until))[-12:]
-    trend = []
-    history = _slice(brand, until, q.filters).with_columns(pl.col("wave").map_elements(quarter, return_dtype=pl.String).alias("quarter"))
-    for code, name, _ in main:
-        own = history.filter(pl.col("brand") == code)
-        trend.append(dict(brand=name, values=[bht.metrics(own.filter(pl.col("quarter") == k), ["tom"], q.rules).get("tom") for k in order]))
+    until = [w for w in available if w <= current[-1]]
+    quarters = list({period_code(w, "q"): w for w in until}.items())[-12:]
+    # El trimestre se pondera completo, aunque la vista termine antes.
+    history = [_filter(brands(q, resolve_period(available, w, "q"), w, "q").filter(pl.col("wave").is_in(until)), q.filters) for _, w in quarters]
+    trend = [dict(brand=name, values=[bht.metrics(d.filter(pl.col("brand") == code), ["tom"], q.rules).get("tom") for d in history]) for code, name, _ in main]
     shown = [(n, d) for _, n, d in main if d.height >= q.rules.min_base]
     profile = bht.image_profile(np.array([[bht.rate(d, f"img{i + 1}") for _, d in shown] for i in range(6)])) if shown else np.zeros((6, 0))
-    people = _slice(ds.responses, current, q.filters)
+    people = _filter(ds.responses.filter(pl.col("wave").is_in(current)), q.filters)
     aware = [dict(brand=n, asked=d.height > 0, **bht.awareness(d, q.rules)) for _, n, d in main]
     visible = [a for a in aware if not a["suppressed"]]
-    return dict(cases=people.height, waves=current, quarters=order, trend=trend, awareness=aware,
+    return dict(cases=people.height, waves=current, quarters=[f"{c[4:]} {c[2:4]}" for c, _ in quarters], trend=trend, awareness=aware,
                 category_average={k: float(np.mean([a[k] for a in visible])) for k in ("tom", "spont", "aided", "aware")} if visible else None,
                 funnel=[dict(brand=n, asked=d.height > 0, **bht.funnel(d, q.rules)) for _, n, d in main],
                 image=dict(brands=[n for n, _ in shown], rows=[dict(name=a, values=profile[i].tolist()) for i, a in enumerate(syn.IMAGE)]),

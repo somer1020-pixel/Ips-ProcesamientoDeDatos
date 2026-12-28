@@ -4,7 +4,7 @@ Documento de traspaso del diseño a Claude Code Web. Describe qué hace cada pan
 
 | | |
 |---|---|
-| Versión del handoff | 2.2.0 |
+| Versión del handoff | 3.0.0 |
 | Fecha | 27-12-2026 |
 | Diseño | Lienzo «Plataforma CEX y BHT»: https://claude.ai/artifact/Nmq2kbXvnTwf1uebTQdPWk |
 | Estado | Fase 0. Diseño propuesto, pendiente de aprobación |
@@ -241,7 +241,7 @@ Todas viven en `RuleSetting`. «Dada» viene de la especificación. «Por confir
 | Perfil de imagen | Observado menos esperado. Esperado del mockup: total de fila × total de columna / total general. Es un supuesto del diseño | Por confirmar |
 | Brand equity | Componentes y pesos | Falta fórmula |
 | Base efectiva | (Σ pesos)² / Σ pesos² | Dada |
-| Promedio móvil | Casos agrupados de 3, 6 y 12 meses | Por confirmar |
+| Trimestre fijo, periodos móviles y YTD | Una sola base con todas las encuestas del periodo, con ponderación propia opcional. Nunca se promedian resultados mensuales. Se compara con un periodo sin encuestas en común | Definido por la empresa; comparación propuesta |
 | Base mínima | Menos de 30 se oculta; 30 a 49 con advertencia; casos sin ponderar | Por confirmar |
 | Límites de peso y convergencia | 0,30 a 3,00; 200 iteraciones; 0,000001. Valores del diseño | Por confirmar |
 | Cierre por inactividad y vencimiento de enlaces | 15 minutos y 24 horas. Valores del diseño | Por confirmar |
@@ -429,6 +429,15 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 | 2.0.0 | 26-12-2026 | Ingreso, Estudios, Carga, Mapeo, Cambios, Ponderación, Tablas, Drivers, Dashboard CEX, Entregables, Administración y portal | Casos reales de CEX desde SPSS, con SQL Server y cuentas individuales. Pantallas nuevas: primera cuenta, contraseña nueva, segundo factor, nueva ola y contraseña temporal. La demostración no cambia | `Platform.Infrastructure/Data`, `Accounts.cs`, `StudyWorkflow.cs`, `EngineHost.cs`, `engine/readers/spss` |
 | 2.1.0 | 27-12-2026 | Estudios, nueva ola, Carga | Casos reales de CEX desde MDD + DDF. Desviaciones: ver la lista siguiente | `engine/readers/dimensions`, `StudyWorkflow.cs`, `ProcessingController.cs` |
 | 2.2.0 | 27-12-2026 | Entregables | Base procesada en SPSS. Desviaciones: ver la lista siguiente | `engine/exporters/spss.py`, `Deliverables.cshtml`, `DeliverablesController.cs` |
+| 3.0.0 | 28-12-2026 | Ponderación, Tablas, Drivers, dashboards, Entregables y portal | Trimestre fijo, periodos móviles y YTD como una sola base, con peso, entregables y publicación propios | `core/waves.py`, `service.py`, `Period.cs`, `_PeriodFilters.cshtml`, `_PeriodNote.cshtml` |
+
+#### Reglas de la versión 3.0.0
+
+- Un periodo junta las encuestas de sus olas y se calcula una vez. Sin ponderación propia, cada encuesta conserva el peso de su ola.
+- El trimestre fijo es de calendario y el mismo desde cualquiera de sus olas. Un mes sin datos se avisa y no se inventa.
+- La comparación es el trimestre anterior, los meses previos a la ventana o los mismos meses del año pasado. Antes un móvil se comparaba con el de la ola anterior, que compartía encuestas: la prueba no valía.
+- La ponderación de un periodo tiene su propia versión y no vence lo aprobado de sus olas.
+- El plan de tablas permite elegir la ola de referencia; en un periodo, la referencia es siempre la anterior.
 
 #### Desviaciones de la versión 2.2.0
 

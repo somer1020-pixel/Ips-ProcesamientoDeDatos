@@ -81,7 +81,10 @@ async function interactions(browser) {
   assert.match(page.url(), /zona=Sur/); assert.ok(await page.evaluate(() => window.same));
   await page.waitForSelector('.grafico svg path', { state: 'attached' }); // el gráfico se vuelve a dibujar
   await page.goBack(); await page.waitForFunction((b) => document.querySelector('.kpi')?.textContent === b, before);
-  await page.selectOption('#periodo', 'm12'); await says('agrupa 12 olas');
+  await page.selectOption('#periodo', 'm12'); await says('una sola base con 12 olas');
+  await page.selectOption('#periodo', 'q'); await says('NPS por trimestre'); assert.match(page.url(), /periodo=q/);
+  const quarters = await page.locator('#ola option').allTextContents(); assert.ok(quarters.every((t) => /^T[1-4] \d{4}$/.test(t)) && new Set(quarters).size === quarters.length, 'un trimestre por opción');
+  await page.selectOption('#ola', { index: 1 }); await says('Se compara con T');
 
   await go(banco + '/drivers'); await page.click('button:has-text("Johnson")'); await page.waitForURL(/metodo=johnson/);
 

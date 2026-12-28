@@ -78,8 +78,8 @@ public static class Ui
 
     public static string DeltaText(Platform.Infrastructure.Delta? d, string? reference, string unit)
     {
-        if (d is null) return "Sin ola anterior para comparar";
+        if (d is null) return "Sin periodo anterior para comparar";
         var level = d.Level == 0 ? "sin diferencia significativa" : $"{(d.Difference >= 0 ? "sube" : "baja")}, {d.Level}%";
-        return $"{Format.Signed(d.Difference)} {unit} frente a {(reference is null ? "la ola anterior" : Format.Month(reference))}: {level}";
+        return $"{Format.Signed(d.Difference)} {unit} frente a {(reference is null ? "la ola anterior" : Period.KindOf(reference) == "wave" ? Format.Month(reference) : Format.Wave(reference))}: {level}";
     }
 }

@@ -27,8 +27,8 @@ public static class Format
     public static string Bytes(long value) => value >= 1_000_000 ? Number(value / 1e6) + " MB" : Number(Math.Max(1, value / 1e3), 0) + " kB";
     public static string Month(string wave) => Months[int.Parse(wave.AsSpan(4, 2), CultureInfo.InvariantCulture) - 1];
 
-    /// <summary>202611 → 2026-11, como se muestra y como va en la ruta.</summary>
-    public static string Wave(string wave) => wave.Length == 6 ? $"{wave[..4]}-{wave[4..]}" : wave;
+    /// <summary>202611 → 2026-11, como se muestra y como va en la ruta. Un periodo de varias olas muestra su nombre.</summary>
+    public static string Wave(string wave) => wave.Length == 6 ? Period.Name(wave) : wave;
 
     /// <summary>Convierte 0,30 o 0.30. Devuelve null si no es un número.</summary>
     public static double? Parse(string? text) =>

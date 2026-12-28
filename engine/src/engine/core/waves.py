@@ -2,24 +2,68 @@
 
 from typing import Any, Literal
 
-Period = Literal["wave", "ytd", "m3", "m6", "m12"]
+Period = Literal["wave", "q", "m3", "m6", "m12", "ytd"]
+"""Ola, trimestre calendario, últimos 3, 6 o 12 meses, y acumulado del año."""
 
 
 def month_index(wave: str) -> int:
     return int(wave[:4]) * 12 + int(wave[4:]) - 1
 
 
-def resolve_period(available: list[str], wave: str, period: Period) -> list[str]:
-    """Olas que forman el periodo. Los promedios móviles agrupan casos (regla por confirmar)."""
-    if wave not in available:
-        return []
-    if period == "wave":
-        return [wave]
-    if period == "ytd":
-        return [w for w in available if w[:4] == wave[:4] and w <= wave]
-    span = int(period[1:])
+def span(wave: str, period: Period) -> tuple[int, int]:
+    """Primer y último mes del periodo al que pertenece la ola."""
     end = month_index(wave)
-    return [w for w in available if end - span < month_index(w) <= end]
+    if period == "wave":
+        return end, end
+    if period == "ytd":
+        return end - end % 12, end
+    if period == "q":
+        return end - end % 3, end - end % 3 + 2
+    return end - int(period[1:]) + 1, end
+
+
+def _wave(month: int) -> str:
+    return f"{month // 12}{month % 12 + 1:02}"
+
+
+def _between(available: list[str], start: int, end: int) -> list[str]:
+    return [w for w in available if start <= month_index(w) <= end]
+
+
+def resolve_period(available: list[str], wave: str, period: Period) -> list[str]:
+    """Olas del periodo. Sus encuestas se juntan y se calculan como una sola base: nunca se promedian resultados."""
+    return _between(available, *span(wave, period)) if wave in available else []
+
+
+def previous_period(available: list[str], wave: str, period: Period) -> tuple[str, list[str]]:
+    """Una ola del periodo de comparación y las olas que lo forman. Nunca comparte encuestas con el actual: si no, la prueba no vale."""
+    if period == "wave":
+        i = available.index(wave)
+        return (available[i - 1], [available[i - 1]]) if i else (wave, [])
+    start, end = span(wave, period)
+    back = 12 if period == "ytd" else end - start + 1
+    return _wave(month_index(wave) - back), _between(available, start - back, end - back)
+
+
+CODES = {"m3": "3M", "m6": "6M", "m12": "1Y", "ytd": "YT"}
+MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def period_code(wave: str, period: Period) -> str:
+    """Seis caracteres que identifican el periodo: 202611, 2026T4, 3M2611. Los usa la web para guardar pesos y entregables."""
+    if period == "wave":
+        return wave
+    return f"{wave[:4]}T{(int(wave[4:]) - 1) // 3 + 1}" if period == "q" else CODES[period] + wave[2:]
+
+
+def period_title(wave: str, period: Period) -> str:
+    if period == "wave":
+        return f"ola {wave[:4]}-{wave[4:]}"
+    if period == "q":
+        return f"T{(int(wave[4:]) - 1) // 3 + 1} {wave[:4]}"
+    first, last = (_wave(m) for m in span(wave, period))
+    name = lambda w: MONTHS[int(w[4:]) - 1]  # noqa: E731
+    return f"{name(first)}{'' if first[:4] == last[:4] else ' ' + first[:4]}–{name(last)} {last[:4]}"
 
 
 def compare_questionnaires(old: dict[str, Any], new: dict[str, Any], scored: set[str] | None = None) -> list[dict[str, Any]]:

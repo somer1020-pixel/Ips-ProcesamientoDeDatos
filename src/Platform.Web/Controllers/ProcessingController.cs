@@ -174,7 +174,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     [HttpPost("carga/quitar")]
     public async Task<IActionResult> RemoveWave(CancellationToken ct)
     {
-        if (store.PublicationsOf(Study.Id).Any(p => p.Wave == Wave)) { Fail("La ola está publicada. Despublíquela antes de quitarla."); return Back(Url_("carga")); }
+        if (store.PublicationsOf(Study.Id).Any(p => Period.Contains(p.Wave, Wave))) { Fail("La ola está publicada, sola o dentro de un periodo. Despublíquela antes de quitarla."); return Back(Url_("carga")); }
         await Workflow.RemoveWave(Study, Wave, ct);
         store.Log(Shell.User.Name, $"Quitó la ola {Format.Wave(Wave)} de {Study.Name}. El original se conserva");
         Notify($"La ola {Format.Wave(Wave)} ya no forma parte del estudio.");
@@ -435,40 +435,54 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     {
         var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia, cat, meta);
         WeightReport? report = null;
+        var info = store.PeriodOf(Study, Code);
+        if (!CanWeigh) error = $"La ola {Format.Wave(Wave)} todavía no se puede calcular: resuelva lo pendiente antes de ponderar un periodo que termina en ella.";
         if (error is null)
-            try { report = await engine.Weight(Study.DatasetKey!, Wave, choice, ct); }
+            try { report = await engine.Weight(store.WeightQuery(Study, Code), choice, ct); }
             catch (EngineDataException e) { error = e.Message; }
-        var options = await engine.WeightOptions(Study.DatasetKey!, Wave, ct);
-        return View("~/Views/Studies/Weighting.cshtml", new WeightingPage(State, report, choice, Same(choice, Current()), error, options));
+        var options = await engine.WeightOptions(Study.DatasetKey!, info.Kind == "wave" || info.Waves.Count == 0 ? [Wave] : info.Waves, ct);
+        var bar = new FilterBar(Study.Waves.Select(w => w.Wave).Reverse().ToList(), Wave, info.Kind, [], [], Study.LastWave!, info);
+        return View("~/Views/Studies/Weighting.cshtml", new WeightingPage(State, report, choice, Same(choice, Current()), error, options, bar));
     }
 
     [HttpPost("ponderacion")]
     public async Task<IActionResult> UseWeight(string? metodo, string? minimo, string? maximo, string? iteraciones, string? convergencia, List<string>? cat, List<string?>? meta, CancellationToken ct)
     {
         var (choice, error) = ReadChoice(metodo, minimo, maximo, iteraciones, convergencia, cat, meta);
+        if (!CanWeigh) error = "El periodo todavía no se puede calcular.";
         if (error is null)
-            try { if (!(await engine.Weight(Study.DatasetKey!, Wave, choice, ct)).Diagnostics.Converged) error = "Este peso no converge o supera los límites. No se puede usar."; }
+            try { if (!(await engine.Weight(store.WeightQuery(Study, Code), choice, ct)).Diagnostics.Converged) error = "Este peso no converge o supera los límites. No se puede usar."; }
             catch (EngineDataException e) { error = e.Message; }
         if (error is not null) Fail(error);
         else
         {
-            lock (State.Sync) { State.Weights[Wave] = choice; State.WeightVersion++; }
-            store.Log(Shell.User.Name, $"Eligió el peso {State.WeightName}, ola {Format.Wave(Wave)}");
-            Notify($"Los cálculos de la ola {Format.Wave(Wave)} usan {State.WeightName}.");
+            lock (State.Sync) State.SetWeight(Code, choice);
+            store.Log(Shell.User.Name, $"Eligió el peso {State.WeightLabel(Code)}, {Period.Title(Code)}");
+            Notify(choice.Method == "waves" ? $"{Period.Title(Code)}: cada encuesta usa el peso de su ola." : Kind == "wave" ? $"Los cálculos de la ola {Format.Wave(Wave)} usan {State.WeightName}." : $"{Period.Title(Code)}: los cálculos usan {State.WeightLabel(Code)}.");
         }
-        return Back(Url_("ponderacion"));
+        return Back(Url_("ponderacion") + (Kind == "wave" ? "" : $"?periodo={Kind}"));
     }
 
-    private WeightChoice Current() => State.Weights.GetValueOrDefault(Wave) ?? new WeightChoice { Rules = store.Rules, Method = !State.Real ? "rim" : State.HasWeight ? "existing" : "none" };
+    /// <summary>Cambio de ola o de periodo desde los selectores.</summary>
+    [HttpGet("/estudios/{id}/ir-a-ponderacion")]
+    public IActionResult GoToWeighting(string id, string? ola, string? periodo) => Study.Waves.Any(w => Format.Wave(w.Wave) == ola)
+        ? Back($"/estudios/{Study.Id}/olas/{ola}/ponderacion{(Period.Kind(periodo) is var k and not "wave" ? $"?periodo={k}" : "")}") : throw new ResourceNotFoundException();
 
-    private static bool Same(WeightChoice a, WeightChoice b) => System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
+    /// <summary>Se pondera la ola de la ruta o, con ?periodo=, el periodo al que pertenece.</summary>
+    private string Kind => Period.Kind(Request.Query["periodo"].FirstOrDefault() ?? (Request.HasFormContentType ? Request.Form["periodo"].FirstOrDefault() : null));
+    private string Code => Period.Code(Wave, Kind);
+    private bool CanWeigh => Kind == "wave" || store.Ready(Study, Code);
+
+    private WeightChoice Current() => State.Weights.GetValueOrDefault(Code) ?? new WeightChoice { Rules = store.Rules, Method = Kind != "wave" ? "waves" : !State.Real ? "rim" : State.HasWeight ? "existing" : "none" };
+
+    private static bool Same(WeightChoice a, WeightChoice b) => a.Method == "waves" && b.Method == "waves" || System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
 
     private (WeightChoice, string?) ReadChoice(string? method, string? min, string? max, string? iterations, string? tolerance, List<string>? categories, List<string?>? goals)
     {
         var current = Current();
         if (method is null) return (current, null);
         var (a, b, n, t) = (Format.Parse(min), Format.Parse(max), Format.Parse(iterations), Format.Parse(tolerance));
-        if (method is not ("rim" or "cells" or "existing" or "none") || a is not > 0 || b is not > 0 || a >= b || n is not (>= 1 and <= 5000) || t is not > 0)
+        if (!(method is "rim" or "cells" or "existing" or "none" || method == "waves" && Kind != "wave") || a is not > 0 || b is not > 0 || a >= b || n is not (>= 1 and <= 5000) || t is not > 0)
             return (current, "Revise la configuración: los límites deben ser positivos, el mínimo menor que el máximo y las iteraciones entre 1 y 5.000.");
         Dictionary<string, Dictionary<string, double>>? targets = null;
         string? problem = null;
@@ -484,7 +498,9 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
                 targets[group.Key] = values.ToDictionary(v => v.Label, v => v.Value!.Value);
             }
             if (targets.Count == 0)
-                targets = State.Weights.Where(w => string.CompareOrdinal(w.Key, Wave) <= 0 && w.Value.Method == method && w.Value.Targets is not null).OrderByDescending(w => w.Key, StringComparer.Ordinal).Select(w => w.Value.Targets).FirstOrDefault();
+                targets = State.Weights.Where(w => w.Value.Method == method && w.Value.Targets is not null)
+                    .Where(w => Period.KindOf(w.Key) == Kind && string.CompareOrdinal(w.Key, Code) <= 0 || Period.KindOf(w.Key) == "wave" && Period.Contains(Code, w.Key))
+                    .OrderByDescending(w => Period.KindOf(w.Key) == Kind).ThenByDescending(w => w.Key, StringComparer.Ordinal).Select(w => w.Value.Targets).FirstOrDefault();
             if (problem is null && targets is null) problem = "Escriba las metas de al menos una variable y pulse «Recalcular». Cada variable debe sumar 100%.";
         }
         if (problem is not null) return (new WeightChoice { Method = method, Targets = targets, Rules = store.Rules with { WeightMin = a.Value, WeightMax = b.Value, MaxIterations = (int)n.Value, Tolerance = t.Value } }, problem);
@@ -602,7 +618,7 @@ public sealed record SplitPage(SplitPreview Preview, WaveFile File, Dictionary<s
 public sealed record UploadRealPage(ValidationReport Report, WaveFile File, StudyState State);
 public sealed record MappingPage(StudyState State, List<MappingItem> Rows, MappingItem? Selected, string Search, MappingStatus? Status);
 public sealed record ChangesPage(StudyState State, WaveChanges Data, ScaleSeries? Series);
-public sealed record WeightingPage(StudyState State, WeightReport? Report, WeightChoice Choice, bool InUse, string? Error, WeightOptions Options);
+public sealed record WeightingPage(StudyState State, WeightReport? Report, WeightChoice Choice, bool InUse, string? Error, WeightOptions Options, FilterBar Bar);
 public sealed record CodingRow(TextGroup Group, IReadOnlyList<int> Codes, CodingStatus Status);
 public sealed record OpenTextPage(StudyState State, OpenText Data, List<CodingRow> All, List<CodingRow> Rows, string Search, string Mode, CodingStatus? Status);
 public sealed record NewWavePage(string Month, List<WaveFile> Waiting);

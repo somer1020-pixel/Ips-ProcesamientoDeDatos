@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from . import service
+from .core.waves import period_title
 from .exporters import catalog
 
 
@@ -47,7 +48,7 @@ def run(path: Path) -> int:
         shutil.rmtree(temporary, ignore_errors=True)
         temporary.mkdir(parents=True)
         result = service.banner_tables(request, lambda done, total: emit(type="progress", done=done, total=total))
-        content = catalog.write_tables(result["tables"], request.wave, service.dataset(request.study).synthetic)
+        content = catalog.write_tables(result["tables"], period_title(request.wave, request.period), service.dataset(request.study).synthetic)
         (temporary / "tablas.xlsx").write_bytes(content)
         (temporary / "result.json").write_text(json.dumps(result, ensure_ascii=False), "utf-8")
         output.mkdir(parents=True, exist_ok=True)

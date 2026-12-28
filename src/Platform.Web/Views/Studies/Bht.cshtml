@@ -3,20 +3,21 @@
 @{
     ViewData["Title"] = "Dashboard BHT"; ViewData["Activo"] = "bht";
     var d = Model.Data; var b = Model.Bar; var study = Shell.Study!; var wave = Format.Wave(b.Wave); var root = $"/estudios/{study.Id}/bht";
-    ViewData["Contexto"] = $"{study.ClientName} · {study.Name} · Ola {wave}";
+    ViewData["Contexto"] = $"{study.ClientName} · {study.Name} · {Period.Title(b.Info.Code)}";
     var own = d.Awareness[0].Brand;
     string P(double? v) => v is null ? "–" : Format.Percent(v.Value);
     string Missing(bool asked) => asked ? "Oculto, base insuficiente" : "No se preguntó";
     var over = d.Funnel.Where(f => f.Stages is not null).SelectMany(f => f.Stages!.Select((s, i) => (f.Brand, Stage: s, Previous: i > 0 ? f.Stages![i - 1] : null)).Where(x => x.Stage.Exceeds)).ToList();
     var max = Math.Ceiling((d.Trend.SelectMany(t => t.Values).Max() ?? 10) / 10 + 0.1) * 10;
 }
-<div class="entre"><div class="pila gap4"><h1>Dashboard BHT</h1><p class="sub">@study.Name · Ola @wave · @Format.Integer(d.Cases) casos@(d.Waves.Count > 1 ? $", agrupa {d.Waves.Count} olas" : "") · Marca del cliente: @own</p></div>
-@if (Shell.CanDeliver) { <div class="fila"><a class="btn" href="/estudios/@study.Id/olas/@wave/entregables">Preparar publicación</a></div> }</div>
+<div class="entre"><div class="pila gap4"><h1>Dashboard BHT</h1><p class="sub">@study.Name · @Period.Title(b.Info.Code) · @Format.Integer(d.Cases) casos@(d.Waves.Count > 1 ? $", agrupa {d.Waves.Count} olas" : "") · Marca del cliente: @own</p></div>
+@if (Shell.CanDeliver) { <div class="fila"><a class="btn" href="/estudios/@study.Id/olas/@wave/entregables@(b.Period == "wave" ? "" : $"?periodo={b.Period}")">Preparar publicación</a></div> }</div>
 <partial name="_Blocked" model="b" />
 <form method="get" action="@root" hx-boost="true" class="fila card fin gap16"><partial name="_PeriodFilters" model="b" />
 <div class="campo f2"><label for="comparar">Competidores</label><select id="comparar" name="comparar" class="inp" data-auto><option value="">Marcas A, B y C</option><option value="promedio" selected="@Model.Average">Promedio de categoría</option></select></div>
 <div class="campo" style="flex: 1 1 180px"><label for="segmento">Segmento</label><select id="segmento" name="segmento" class="inp" data-auto><option value="">Total</option><option value="Usuario" selected="@b.Filters.ContainsKey("category_user")">Usuarios de la categoría</option></select></div>
 <a class="btn sec" href="@root">Quitar filtros</a></form>
+<partial name="_PeriodNote" model="b.Info" />
 <nav aria-label="Secciones del dashboard" class="fila anclas"><a href="#resumen">Resumen</a><a href="#tendencias">Tendencias</a><a href="#funnel">Funnel</a><a href="#imagen">Imagen</a><a href="#publicidad">Publicidad</a><a href="#equity">Brand equity</a></nav>
 <div class="g2"><section class="card pila3" id="resumen"><h2>Conocimiento de marca</h2>
 <div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 28%">Marca</th><th scope="col" class="n" style="width: 18%">Top of Mind</th><th scope="col" class="n" style="width: 18%">Espontáneo</th><th scope="col" class="n" style="width: 18%">Ayudado</th><th scope="col" class="n" style="width: 18%">Total</th></tr></thead><tbody>

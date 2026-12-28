@@ -79,8 +79,9 @@ def open_text(study: str, wave: str, mode: str = "similar") -> dict[str, Any]:
 
 
 @app.get("/studies/{study}/weight-options/{wave}")
-def weight_options(study: str, wave: str) -> dict[str, Any]:
-    return service.weight_options(study, wave)
+def weight_options(study: str, wave: str, waves: str = "") -> dict[str, Any]:
+    """`waves`: las olas de un periodo, separadas por comas."""
+    return service.weight_options(study, waves.split(",") if waves else [wave])
 
 
 @app.post("/real/{study}/files/{file}")

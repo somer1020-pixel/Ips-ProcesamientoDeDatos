@@ -84,9 +84,34 @@ def _format(values: pl.Series) -> str:
     return f"F{min(40, max(8, width if whole else width + 5))}.{0 if whole else 4}"
 
 
-def derived(ds: Dataset, df: pl.DataFrame, wave: str) -> list[Column]:
+def stack(parts: list[list[Column]]) -> list[Column]:
+    """Junta las olas de un periodo. Una variable que una ola no tiene queda vacía en sus encuestas; las etiquetas son las de la ola más reciente."""
+    if len(parts) == 1:
+        return parts[0]
+    heights = [len(p[0].values) for p in parts]
+    found = [{c.name: c for c in p} for p in parts]
+    out = []
+    for name in dict.fromkeys(c.name for p in reversed(parts) for c in p):
+        own = [f.get(name) for f in found]
+        kinds = {c.values.dtype for c in own if c}
+        kind = kinds.pop() if len(kinds) == 1 else pl.Float64 if all(k.is_numeric() for k in kinds) else pl.String
+        if kind == pl.String:  # texto en una ola y número en otra: el número se escribe como código
+            text = lambda v: v if v is None or isinstance(v, str) else f"{v:g}" if isinstance(v, float) else str(v)  # noqa: E731
+            own = [c and Column(name, c.label, pl.Series([text(v) for v in c.values.to_list()], dtype=pl.String), {text(k): v for k, v in c.labels.items()}) for c in own]
+        joined = Column(name, "", pl.concat([c.values.cast(kind).alias(name) if c else pl.Series(name, [None] * n, dtype=kind) for c, n in zip(own, heights)]))
+        for c in own:
+            if c:
+                joined.label = c.label
+                joined.labels |= c.labels
+                joined.missing += c.missing
+                joined.ranges += c.ranges
+        out.append(joined)
+    return out
+
+
+def derived(ds: Dataset, df: pl.DataFrame) -> list[Column]:
     """Lo que agrega el proceso: la ola, el peso y el grupo de cada nota según los cortes del estudio."""
-    out = [Column("OLA", "Ola", pl.Series([float(wave)] * df.height)), Column("PESO", WEIGHT, df["weight"].cast(pl.Float64))]
+    out = [Column("OLA", "Ola", df["wave"].cast(pl.Float64)), Column("PESO", WEIGHT, df["weight"].cast(pl.Float64))]
     for key, (name, label, texts) in GROUPS.items():
         if key in ds.cuts and ds.variable(key):
             x, cut = df[key].to_numpy(), ds.cuts[key]

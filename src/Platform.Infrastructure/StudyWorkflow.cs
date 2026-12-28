@@ -208,8 +208,8 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
             if (!replace && crossed.FirstOrDefault(f => !Whole(f)) is { } clash)
                 throw new EngineDataException($"La ola {Format.Wave(clash.Wave)} del histórico salió de este mismo archivo y puede compartir encuestas con la que eligió. Use el mismo criterio con que la separó, o marque «Reemplazar» para quitarla.");
             gone = [.. crossed.Select(f => f.Wave)];
-            if (gone.FirstOrDefault(w => store.PublicationsOf(study.Id).Any(p => p.Wave == w)) is { } published)
-                throw new EngineDataException($"La ola {Format.Wave(published)} está publicada y con esta selección desaparece. Despublíquela antes.");
+            if (gone.FirstOrDefault(w => store.PublicationsOf(study.Id).Any(p => Period.Contains(p.Wave, w))) is { } published)
+                throw new EngineDataException($"La ola {Format.Wave(published)} está publicada, sola o dentro de un periodo, y con esta selección desaparece. Despublíquela antes.");
             Forget(s, [.. now, .. gone]);
             foreach (var w in gone) s.Coding.Remove(w);
             s.Files = [.. s.Files.Where(f => !now.Contains(f.Wave) && !gone.Contains(f.Wave)), .. made];
@@ -270,8 +270,9 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         var current = store.FindStudy(user, study.Id)!;
         var state = store.State(current);
         List<string> broken = [];
-        foreach (var w in state.Files.Where(f => f.FileId == file).Select(f => f.Wave).Where(state.Weights.ContainsKey))
-            try { if (!(await engine.Weight(current.DatasetKey!, w, state.Weights[w], ct)).Diagnostics.Converged) broken.Add(w); }
+        var waves = state.Files.Where(f => f.FileId == file).Select(f => f.Wave).ToList();
+        foreach (var w in state.Weights.Keys.Where(k => waves.Any(x => Period.Contains(k, x))).ToList())
+            try { if ((Period.KindOf(w) == "wave" || store.Ready(current, w)) && !(await engine.Weight(store.WeightQuery(current, w), state.Weights[w], ct)).Diagnostics.Converged) broken.Add(w); }
             catch (EngineDataException) { broken.Add(w); }
         if (broken.Count == 0) return "";
         await Change(current, s => { foreach (var w in broken) s.Weights.Remove(w); }, ct);
@@ -353,7 +354,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
     {
         s.Files = [.. s.Files.Where(f => f.Wave != wave)];
         s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != wave)];
-        s.Weights.Remove(wave);
+        foreach (var code in s.Weights.Keys.Where(k => s.Files.All(f => !Period.Contains(k, f.Wave))).ToList()) s.Weights.Remove(code);
         s.Coding.Remove(wave);
         if (s.Files.Count == 0) (s.Mapping, s.Problems, s.ChangeKeys, s.ChangesApplied, s.Plan, s.PlanEdited) = ([], [], [], true, new([], []), false);
     }, ct);

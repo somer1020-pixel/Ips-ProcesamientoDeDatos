@@ -9,7 +9,7 @@
         <div class="pila gap4"><span class="lab">@label</span><div class="fila" role="group" aria-label="@label">@foreach (var o in options.Prepend(all)) {<button type="button" class="chip @(o == current ? "on" : "")" aria-pressed="@(o == current ? "true" : "false")" hx-get="@root?canal=@Uri.EscapeDataString(name == "canal" ? o : Model.Channel)&zona=@Uri.EscapeDataString(name == "zona" ? o : Model.Zone)" hx-push-url="true">@o</button>}</div></div>
     }
 }
-<div class="entre"><div class="pila gap4"><h1>@Model.Study.Name</h1><p class="sub">Dashboard de la ola @Format.Wave(p.Wave)</p></div><div class="fila"><a class="btn sec" href="/portal?publicacion=@p.Id">Descargar archivos</a></div></div>
+<div class="entre"><div class="pila gap4"><h1>@Model.Study.Name</h1><p class="sub">Dashboard: @Period.The(p.Wave)[3..]</p></div><div class="fila"><a class="btn sec" href="/portal?publicacion=@p.Id">Descargar archivos</a></div></div>
 <div class="card fila" style="gap: 16px 32px">@{ if (d.About.Filters["channel"].Count > 0) { Chips("Canal", "canal", Model.Channel, "Todos", d.About.Filters["channel"]); } if (d.About.Filters["zone"].Count > 0) { Chips("Zona", "zona", Model.Zone, "Todas", d.About.Filters["zone"]); } }</div>
 @if (hidden)
 {
@@ -21,4 +21,4 @@ else
 <partial name="_Kpis" model="d" />
 <section class="card pila3"><h2>Satisfacción por atributo</h2><partial name="_Attributes" model="d.Attributes" /><p class="cap">@d.About.AttributeNote. El orden es siempre el mismo.</p></section>
 }
-<p class="cap">@(d.About.Synthetic ? "Datos sintéticos ponderados. " : "")Bases sin ponderar. Encuestas de @Format.Month(p.Wave) de @p.Wave[..4]. Los resultados con menos de @rules.MinBase casos no se muestran.</p>
+<p class="cap">@(d.About.Synthetic ? "Datos sintéticos ponderados. " : "")Bases sin ponderar. Encuestas de @(Period.KindOf(p.Wave) == "wave" ? $"{Format.Month(p.Wave)} de {p.Wave[..4]}" : Period.Name(p.Wave)). Los resultados con menos de @rules.MinBase casos no se muestran.</p>

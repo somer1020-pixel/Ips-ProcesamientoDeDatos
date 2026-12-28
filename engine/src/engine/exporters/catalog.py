@@ -20,6 +20,7 @@ from pptx.util import Pt
 from .. import service
 from ..core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ..core.study import Dataset
+from ..core.waves import period_title, resolve_period
 from ..readers.spss import study as real
 from ..readers.spss.reader import hide_contacts
 from ..techniques.tables import box_label
@@ -35,11 +36,14 @@ def es(value: float, digits: int = 1) -> str:
 
 
 def month(wave: str) -> str:
+    """Ola o trimestre: «Nov 2026», «T4 2026»."""
+    if wave[4] == "T":
+        return f"{wave[4:]} {wave[:4]}"
     return f"{MONTHS[int(wave[4:]) - 1]} {wave[:4]}"
 
 
 def excel_tables(req: service.TablesRequest) -> bytes:
-    return write_tables(service.banner_tables(req)["tables"], req.wave, service.dataset(req.study).synthetic)
+    return write_tables(service.banner_tables(req)["tables"], period_title(req.wave, req.period), service.dataset(req.study).synthetic)
 
 
 def sheet_name(position: int, question: str) -> str:
@@ -47,7 +51,7 @@ def sheet_name(position: int, question: str) -> str:
     return f"T{position} {re.sub(r"[\[\]:*?/\\']", "_", question)[:26]}"
 
 
-def write_tables(tables: list[dict[str, Any]], wave: str, synthetic: bool = True) -> bytes:
+def write_tables(tables: list[dict[str, Any]], period: str, synthetic: bool = True) -> bytes:
     buffer = io.BytesIO()
     book = xlsxwriter.Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
     head = book.add_format({"bold": True, "bg_color": NAVY, "font_color": "white", "text_wrap": True, "align": "center", "valign": "vcenter"})
@@ -57,7 +61,7 @@ def write_tables(tables: list[dict[str, Any]], wave: str, synthetic: bool = True
     number = {(d, b): book.add_format({"num_format": "0.0" if d == 1 else "0.00", "bold": b}) for d in (1, 2) for b in (True, False)}
     index = book.add_worksheet("Índice")
     index.set_column(0, 0, 60)
-    index.write(0, 0, f"Tablas de banner · ola {wave[:4]}-{wave[4:]}{" · datos sintéticos" if synthetic else ""}", title)
+    index.write(0, 0, f"Tablas de banner · {period}{" · datos sintéticos" if synthetic else ""}", title)
     for i, table in enumerate(tables):
         name = sheet_name(i + 1, table["id"])
         index.write_url(i + 2, 0, f"internal:'{name}'!A1", string=table["title"])
@@ -94,10 +98,18 @@ def write_tables(tables: list[dict[str, Any]], wave: str, synthetic: bool = True
     return buffer.getvalue()
 
 
+def _rows(q: service.Query) -> pl.DataFrame:
+    """Las encuestas del periodo, con el peso que usan los cálculos."""
+    waves = resolve_period([w for w in service.dataset(q.study).waves if w in q.waves], q.wave, q.period)
+    if not waves:
+        raise service.NotFound("La ola pedida no está disponible.")
+    return service.period_rows(q, waves, q.wave)
+
+
 def excel_client(q: service.Query) -> bytes:
     """Una fila por encuestado, sin datos personales. Requiere permiso por publicación."""
     ds = service.dataset(q.study)
-    df = service.responses(q).filter(pl.col("wave") == q.wave)
+    df = _rows(q)
     variables = [v for v in ds.variables if ds.synthetic or v.kind != "text"]
     buffer = io.BytesIO()
     book = xlsxwriter.Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
@@ -122,11 +134,11 @@ def excel_client(q: service.Query) -> bytes:
 def spss_base(q: service.Query) -> bytes:
     """Una fila por encuesta, para el equipo: incluye comentarios. Nunca se publica al cliente."""
     ds = service.dataset(q.study)
-    df = service.responses(q).filter(pl.col("wave") == q.wave)
-    columns = _spss_synthetic(ds, df) if ds.synthetic else real.processed(q.study, q.wave)
+    df = _rows(q)
+    columns = _spss_synthetic(ds, df) if ds.synthetic else spss.stack([real.processed(q.study, w) for w in df["wave"].unique(maintain_order=True)])
     if not columns or any(len(c.values) != df.height for c in columns):
         raise ValueError("La base de la ola no coincide con los casos calculados. Vuelva a generar el entregable.")
-    return spss.write([*columns, *spss.derived(ds, df, q.wave)], f"Base procesada, ola {q.wave[:4]}-{q.wave[4:]}")
+    return spss.write([*columns, *spss.derived(ds, df)], f"Base procesada, {period_title(q.wave, q.period)}")
 
 
 def _spss_synthetic(ds: Dataset, df: pl.DataFrame) -> list[spss.Column]:
@@ -224,9 +236,10 @@ def _cex_slides(deck, q: service.Query) -> None:
     if lead["suppressed"]:
         _text(slide, 56, 48, 1160, 60, f"Base insuficiente para mostrar {name}", 34, True)
     else:
-        headline = f"El {name} llega a {es(lead[field])}{unit} en {month(q.wave)}" if key != "net" else f"La satisfacción neta llega a {es(lead[field])}"
+        where = month(q.wave) if q.period == "wave" else period_title(q.wave, q.period)
+        headline = f"El {name} llega a {es(lead[field])}{unit} en {where}" if key != "net" else f"La satisfacción neta llega a {es(lead[field])}"
         if change:
-            headline += f", {es(abs(change['difference']))} puntos {'más' if change['difference'] >= 0 else 'menos'} que en la ola anterior"
+            headline += f", {es(abs(change['difference']))} puntos {'más' if change['difference'] >= 0 else 'menos'} que en {'la ola anterior' if q.period == 'wave' else 'el periodo anterior'}"
         _text(slide, 56, 48, 1160, 100, headline, 34, True)
         series = "nps" if key == "nps" else "top"
         last = [t for t in d["trend"] if t[series] is not None][-6:]
@@ -240,7 +253,7 @@ def _cex_slides(deck, q: service.Query) -> None:
         blocks = [(f"{es(lead['top'])}%", f"{'Promotores, notas' if key == 'nps' else 'Notas'} {cut.text(cut.top)}")]
         if key != "ces":
             blocks.append((f"{es(lead['bottom'])}%", f"{'Detractores, notas' if key == 'nps' else 'Notas'} {cut.text(cut.bottom)}"))
-        blocks.append(("", levels[change["level"]] if change else "Sin ola anterior."))
+        blocks.append(("", levels[change["level"]] if change else "Sin periodo anterior para comparar."))
         for i, (big, small) in enumerate(blocks):
             y = 220 + i * 120
             _rect(slide, 864, y, 360, 2, TEAL)
@@ -251,7 +264,7 @@ def _cex_slides(deck, q: service.Query) -> None:
         _text(slide, 56, 650, 1160, 40, f"Base: {es(d['cases'], 0)} casos, efectiva {es(d['effective'], 0)}. {origin}Texto automático en borrador.", 16, color=MUTED)
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     _rect(slide, 0, 0, 1280, 12, NAVY)
-    _text(slide, 56, 48, 1160, 60, "Indicadores de la ola", 34, True)
+    _text(slide, 56, 48, 1160, 60, f"Indicadores de {'la ' if q.period == 'wave' else ''}{period_title(q.wave, q.period)}", 34, True)
     for i, (key, name, field, unit) in enumerate(shown):
         c = cards[key]
         _rect(slide, 56 + i * 295, 220, 270, 2, TEAL)
@@ -297,7 +310,7 @@ def html_offline(q: service.Query) -> bytes:
 body{{margin:0;font:15px/22px system-ui,sans-serif;color:#151a3d;background:#f4f6fa}}header{{background:{NAVY};color:#fff;padding:14px 24px;font-weight:600}}main{{max-width:1100px;margin:auto;padding:24px;display:grid;gap:16px}}
 .g{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}}.c{{background:#fff;border:1px solid #d6dbe8;border-radius:6px;padding:16px}}.c b{{display:block;color:#0b7a78;font-size:12px;text-transform:uppercase}}.v{{font-size:40px;line-height:52px;font-weight:600}}
 .r{{display:grid;grid-template-columns:minmax(110px,260px) 1fr 60px;gap:12px;align-items:center;margin:8px 0}}.r i{{display:block;height:16px;background:{BLUE};border-radius:0 4px 4px 0}}select{{font:inherit;padding:6px;margin-right:16px}}[hidden]{{display:none!important}}</style></head><body>
-<header>ProcesamientoDeDatos · Ola {q.wave[:4]}-{q.wave[4:]}{" · Datos sintéticos" if ds.synthetic else ""}</header><main><div class="c"><label>Canal <select id="c">{options(["Todos", *channels])}</select></label><label>Zona <select id="z">{options(["Todas", *zones])}</select></label></div>
+<header>ProcesamientoDeDatos · {period_title(q.wave, q.period).capitalize()}{" · Datos sintéticos" if ds.synthetic else ""}</header><main><div class="c"><label>Canal <select id="c">{options(["Todos", *channels])}</select></label><label>Zona <select id="z">{options(["Todas", *zones])}</select></label></div>
 <p id="n"></p><div id="ok"><div class="g">{cards}</div><div class="c" style="margin-top:16px" id="a"></div></div><p class="c" id="no" hidden>Muy pocos casos para mostrar este resultado. Quite un filtro.</p><p>Generado el {date.today():%d-%m-%Y}. Bases sin ponderar.</p></main>
 <script type="application/json" id="data">{payload}</script><script>
 const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i);
@@ -335,7 +348,7 @@ def consistency(files: dict[str, bytes], q: service.Query) -> list[dict[str, Any
                 key = wanted.get((sheet.title.split(" ", 1)[1], row[0]))
                 if key and isinstance(row[1], int | float):
                     found["excel"][key] = es(row[1])
-    if "spss" in files and q.period == "wave":
+    if "spss" in files:
         filters = {v.name if v else "": value for column, value in q.filters.items() for v in [ds.variable(column)]}
         found["spss"] = {k: es(v) for k, v in spss.indicators(files["spss"], filters, q.rules.min_base).items()}
     if "html" in files:

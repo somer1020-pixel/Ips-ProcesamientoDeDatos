@@ -103,6 +103,19 @@ function totp(key) {
   await page.click('button:has-text("Recalcular")'); await page.waitForSelector('text=Metas frente a resultados');
   await check('13-ponderacion-metas');
   await page.click('button:has-text("Usar este peso")'); await page.waitForSelector('text=peso_v1');
+  // El trimestre: una sola base con las dos olas y su propio peso.
+  await page.selectOption('#periodo', 'q'); await page.waitForSelector('text=una sola base con 2 olas'); assert.match(page.url(), /ponderacion\?periodo=q/);
+  await check('13b-ponderacion-trimestre');
+  await page.click('button[name=metodo][value=rim]'); await page.waitForSelector('input[aria-label="Meta de Sexo: Hombre"]');
+  await page.fill('input[aria-label="Meta de Sexo: Hombre"]', '50'); await page.fill('input[aria-label="Meta de Sexo: Mujer"]', '50');
+  await page.click('button:has-text("Recalcular")'); await page.waitForSelector('text=Vista previa');
+  await page.click('button:has-text("Usar este peso")'); await page.waitForSelector('text=Peso_2026-T4_v1, en uso en los cálculos de este periodo');
+  await check('13c-peso-trimestre');
+  await visit(`/estudios/${study}/cex?periodo=q`, '13d-dashboard-trimestre');
+  await visit(`/estudios/${study}/tablas/estandar?periodo=q`, '13e-tablas-trimestre');
+  await page.goto(`${base}${two}/entregables`); await page.selectOption('#periodo', 'q'); await page.waitForURL(/entregables\?periodo=q/);
+  await page.click('button:has-text("Generar todos")'); await page.waitForSelector('text=Generado con las versiones'); await page.waitForSelector('text=3 de 3 indicadores');
+  await check('13f-entregables-trimestre');
   await visit('/estudios', '14-estudios');
   await visit(`/estudios/${study}/cex`, '15-dashboard');
   await visit(`/estudios/${study}/tablas/estandar`, '16-tablas');

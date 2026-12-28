@@ -157,6 +157,81 @@ def test_spss_output_follows_mapping_and_deletions(api, tmp_path):
     assert sav(api, tmp_path, r["key"])[1].variable_value_labels["P1"] == ENDS
 
 
+@pytest.fixture
+def quarter(api, tmp_path):
+    """Octubre: 100 casos, todos promotores y hombres. Noviembre: 300 casos, 150 detractores; 60 hombres y 240 mujeres. Diciembre no está cargado."""
+    def wave(month: int, n: int, nps: list[float], sex: list[float]) -> dict:
+        big = {k: (v * 3)[:n] for k, v in cases().items()}
+        return big | {"FOLIO": [month * 1000.0 + i for i in range(n)], "FECHA": [dt.date(2026, month, 5)] * n, "P2": nps, "D1": sex}
+    first = upload(api, tmp_path, F1, wave(10, 100, [10.0] * 100, [1.0] * 100))
+    upload(api, tmp_path, F2, {k: v for k, v in wave(11, 300, [3.0] * 150 + [10.0] * 150, [1.0] * 60 + [2.0] * 240).items() if k != "REGALO"})
+    waves = [dict(wave="202610", file=F1), dict(wave="202611", file=F2)]
+    r = save(api, approve(first), waves).json()
+    found = api.get(f"/studies/{r['key']}/wave-changes").json()["changes"]
+    r = save(api, approve(first), waves, [dict(wave="202611", kind=c["kind"], names=c["names"], resolution=c["suggestion"]) for c in found]).json()
+    return dict(study=r["key"], waves=["202610", "202611"], wave="202611", period="q")
+
+
+def test_quarter_is_one_dataset_and_not_an_average(api, quarter):
+    d = api.post("/cex", json=quarter).json()
+    # 250 promotores y 150 detractores de 400: 25. El promedio de los dos meses daría (100 + 0) / 2 = 50.
+    assert d["cases"] == 400 and d["cards"]["nps"]["net"] == pytest.approx(25) and d["waves"] == ["202610", "202611"]
+    assert d["reference"] is None and d["cards"]["nps"]["delta"] is None
+    assert [(t["wave"], t["nps"]) for t in d["trend"]] == [("2026T4", pytest.approx(25))]
+    assert api.post("/cex", json=quarter | dict(wave="202610")).json()["cards"] == d["cards"]
+    table = api.post("/tables", json=quarter | dict(questions=["P2"])).json()["tables"][0]
+    assert table["columns"][0]["n"] == 400
+    assert api.post("/drivers", json=quarter).json()["total"] == 400
+
+
+def test_quarter_has_its_own_weight(api, quarter, tmp_path):
+    own = dict(method="rim", targets={"Sexo": {"Hombre": 50, "Mujer": 50}})
+    request = dict(study=quarter["study"], wave="202611", period="q", waves=quarter["waves"])
+    r = api.post("/weighting", json=request | own).json()
+    assert r["cases"] == 400 and [round(x["unweighted"]) for x in r["rows"]] == [40, 60] and [x["weighted"] for x in r["rows"]] == pytest.approx([50, 50])
+    assert [x["unweighted"] for x in api.get(f"/studies/{quarter['study']}/weight-options/202611?waves=202610,202611").json()["variables"][0]["rows"]] == [40, 60]
+    q = quarter | dict(weights={"2026T4": own})
+    # A mano: 160 hombres pesan 1,25 y 240 mujeres 0,8333. Detractores: 60 hombres y 90 mujeres = 75 + 75 de 400.
+    assert api.post("/cex", json=q).json()["cards"]["nps"]["net"] == pytest.approx(25)
+    data = api.post("/cex", json=q | dict(weights={"2026T4": dict(method="rim", targets={"Sexo": {"Hombre": 64, "Mujer": 36}})})).json()
+    assert data["cards"]["nps"]["net"] == pytest.approx(100 - 2 * 100 * (60 * 1.6 + 90 * .6) / 400)
+    # El peso del trimestre no toca la ola, ni otro periodo con las mismas encuestas.
+    plain = {p: api.post("/cex", json=quarter | dict(period=p)).json() for p in ("wave", "m3")}
+    assert {p: api.post("/cex", json=q | dict(period=p)).json() for p in plain} == plain
+    # Sin peso propio, cada encuesta conserva el de su ola.
+    waves = {"202611": dict(method="rim", targets={"Sexo": {"Hombre": 50, "Mujer": 50}})}
+    kept = api.post("/weighting", json=request | dict(method="waves", weights=waves)).json()
+    assert kept["diagnostics"]["maximum"] == pytest.approx(2.5) and kept["diagnostics"]["converged"]
+    both = api.post("/cex", json=quarter | dict(weights=waves)).json()
+    assert both["cards"]["nps"]["net"] == pytest.approx(100 - 2 * 100 * (60 * 2.5 + 90 * .625) / 400)
+    # Unas metas que ya no sirven se avisan con el nombre del periodo.
+    bad = api.post("/cex", json=quarter | dict(weights={"2026T4": dict(method="rim", targets={"Sexo": {"Hombre": 100}})}))
+    assert bad.status_code == 422 and "T4 2026" in bad.text
+
+
+def test_quarter_outputs_hold_every_survey(api, quarter, tmp_path):
+    q = quarter | dict(questions=["P1", "P2"], weights={"2026T4": dict(method="rim", targets={"Sexo": {"Hombre": 50, "Mujer": 50}})})
+    import base64
+    files = {k: api.post(f"/exports/{k}", json=q).content for k in ("excel_tables", "spss", "html", "pptx")}
+    rows = api.post("/consistency", json=dict(query=q, files={k: base64.b64encode(v).decode() for k, v in files.items()})).json()
+    assert len(rows) == 3 and all(x["match"] and x["complete"] for x in rows)
+    (tmp_path / "t.sav").write_bytes(files["spss"])
+    df, meta = pyreadstat.read_sav(str(tmp_path / "t.sav"), output_format="polars")
+    assert df["OLA"].to_list() == [202610.0] * 100 + [202611.0] * 300 and "T4 2026" in meta.file_label
+    assert df["REGALO"].null_count() == 300 and df["PESO"].sum() == pytest.approx(400) and meta.variable_value_labels["D1"] == VALUES["D1"]
+    book = openpyxl.load_workbook(io.BytesIO(files["excel_tables"]))
+    assert "T4 2026" in book["Índice"]["A1"].value and "T4 2026" in files["html"].decode()
+    client = openpyxl.load_workbook(io.BytesIO(api.post("/exports/excel_client", json=q).content))["Base"]
+    assert client.max_row == 401
+
+
+def test_stacked_waves_with_different_types():
+    a = [spss.Column("X", "x", pl.Series([1.0, 2.0]), {1.0: "Uno"}, [2.0])]
+    b = [spss.Column("X", "equis", pl.Series(["b"]), {"b": "Be"}), spss.Column("Y", "y", pl.Series([5.0]))]
+    x, y = spss.stack([a, b])
+    assert x.values.to_list() == ["1", "2", "b"] and x.labels == {"1": "Uno", "b": "Be"} and x.label == "equis" and y.values.to_list() == [None, None, 5.0]
+
+
 def test_spss_names_and_missing_codes():
     assert spss.names(["P1", "p1", "P4[{espera}].nota", "1a", "to", "Año", "x" * 80, "x" * 80 + "z", "{}"]) == [
         "P1", "p1_2", "P4_espera_.nota", "V_1a", "to_2", "Año", "x" * 60, "x" * 56 + "_2", "VAR"]

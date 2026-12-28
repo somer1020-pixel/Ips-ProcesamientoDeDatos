@@ -3,14 +3,14 @@
     ViewData["Title"] = "Mis estudios"; var p = Model.Publication;
     var hours = p.LinkLifetime.TotalHours;
 }
-<div class="entre"><div class="pila gap4"><h1>@Model.Study.Name</h1><p class="sub">Ola @Format.Wave(p.Wave), publicada el @Format.Date(p.At)</p></div><div class="fila"><a class="btn" href="/portal/@p.Id/dashboard">Abrir dashboard</a></div></div>
+<div class="entre"><div class="pila gap4"><h1>@Model.Study.Name</h1><p class="sub">@Period.Title(p.Wave), publicación del @Format.Date(p.At)</p></div><div class="fila"><a class="btn" href="/portal/@p.Id/dashboard">Abrir dashboard</a></div></div>
 <partial name="_Kpis" model="Model.Data" />
 <div class="cols">
-<div style="flex: 3 1 540px; min-width: 0"><section class="card pila3"><h2>Archivos de la ola @Format.Wave(p.Wave)</h2>
+<div style="flex: 3 1 540px; min-width: 0"><section class="card pila3"><h2>Archivos de @Period.The(p.Wave)</h2>
 @foreach (var kind in p.Files.Keys.Select(k => Deliverables.Find(k)!)) { <div class="entre corte8"><div style="flex: 1 1 200px"><h3>@kind.Name</h3><p class="cap">@kind.Description</p></div><form method="post" action="/portal/@p.Id/descargas/@kind.Kind" asp-antiforgery="true"><button class="btn sec" aria-label="Descargar @kind.Name">Descargar</button></form></div> }
 <p class="cap">Cada enlace de descarga vence @(hours == 1 ? "a la hora" : hours > 24 ? $"a los {hours / 24:0} días" : $"a las {hours:0} horas"). Puede generar otro desde esta página.</p></section></div>
-<div style="flex: 2 1 380px; min-width: 0"><section class="card pila3"><h2>Otras olas</h2>
-<div class="scroll"><table class="t"><thead><tr><th scope="col">Ola</th><th scope="col" class="n">Casos</th><th scope="col" class="n">NPS</th><th scope="col">Archivos</th></tr></thead><tbody>
+<div style="flex: 2 1 380px; min-width: 0"><section class="card pila3"><h2>Otras olas y periodos</h2>
+<div class="scroll"><table class="t"><thead><tr><th scope="col">Periodo</th><th scope="col" class="n">Casos</th><th scope="col" class="n">NPS</th><th scope="col">Archivos</th></tr></thead><tbody>
 @foreach (var (_, other, data) in Model.Others) { <tr><th scope="row" class="mono">@Format.Wave(other.Wave)</th><td class="n">@Format.Integer(data.Cases)</td><td class="n">@(!data.Cards.TryGetValue("nps", out var nps) ? "–" : nps.Suppressed ? "*" : Format.Number(nps.Net))</td><td><a href="/portal?publicacion=@other.Id">Ver archivos</a></td></tr> }
 @if (Model.Others.Count == 0) { <tr><td colspan="4" class="muted">No hay otras olas publicadas.</td></tr> }
 </tbody></table></div></section></div></div>

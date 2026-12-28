@@ -155,6 +155,16 @@ public class WorkflowTests(App app) : IClassFixture<App>
         Assert.DoesNotContain("Base cliente en Excel", portal[portal.IndexOf("Archivos de la ola", StringComparison.Ordinal)..portal.IndexOf("Otras olas", StringComparison.Ordinal)]);
         var id = Regex.Match(portal, "/portal/([0-9a-f]+)/dashboard").Groups[1].Value;
 
+        // El trimestre se publica aparte: el cliente ve los dos.
+        await a.Post($"{Wave}/entregables?periodo=q", $"{Wave}/entregables/generar?periodo=q", []);
+        foreach (var k in kinds) await a.Post($"{Wave}/entregables?periodo=q", $"{Wave}/entregables/revision?periodo=q", new() { ["tipo"] = k, ["estado"] = "Approved" });
+        await a.Post($"{Wave}/entregables?periodo=q", $"{Wave}/entregables/publicar?periodo=q", fields);
+        portal = await client.Html("/portal");
+        Assert.Contains("Ola 2026-11", portal);
+        Assert.Contains("T4 2026", portal);
+        var whole = Regex.Match(portal, "publicacion=([0-9a-f]+)\">").Groups[1].Value;
+        Assert.Contains("Encuestas de T4 2026", await client.Html($"/portal/{whole}/dashboard"));
+
         // Cambiar el plan vence las tablas aprobadas.
         await a.Post("/estudios/e7k3m9qd/tablas/estandar", "/estudios/e7k3m9qd/tablas/estandar", new() { ["quitar"] = "P3", ["ponderado"] = "true", ["s95"] = "true" });
         Assert.Contains("Falta aprobar: Tablas en Excel", await a.Html($"{Wave}/entregables?sel=excel_tables"));

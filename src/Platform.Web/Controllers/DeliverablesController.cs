@@ -41,7 +41,7 @@ public sealed class DeliverableService(PlatformStore store, EngineClient engine)
     public List<string> Obstacles(Study study, string wave, IReadOnlyCollection<string> kinds, List<ConsistencyRow> consistency)
     {
         var list = new List<string>();
-        if (!store.CalculableWaves(study).Contains(wave)) list.Add($"La ola no está lista: falta {string.Join(" y ", store.Blockers(study))}.");
+        if (!store.Ready(study, wave)) list.Add($"La ola no está lista: falta {string.Join(" y ", store.Blockers(study))}.");
         if (kinds.Count == 0) list.Add("Seleccione al menos un entregable.");
         foreach (var k in kinds)
             if (store.Deliverable(study, wave, k).Status != ReviewStatus.Approved) list.Add($"Falta aprobar: {Deliverables.Find(k)!.Name}.");
@@ -57,29 +57,33 @@ public sealed class DeliverableService(PlatformStore store, EngineClient engine)
 [Authorize(Roles = Roles.CanDeliver), Route("/estudios/{id}/olas/{ola}/entregables")]
 public sealed class DeliverablesController(PlatformStore store, DeliverableService service, EngineClient engine) : PageController
 {
-    private IActionResult Back() => Back($"/estudios/{Study.Id}/olas/{Format.Wave(Wave)}/entregables");
+    /// <summary>La ola de la ruta o, con ?periodo=, el periodo al que pertenece.</summary>
+    private string Code => Period.Code(Wave, Kind_);
+    private string Kind_ => Period.Kind(Request.Query["periodo"]);
+    private IActionResult Back() => Back($"/estudios/{Study.Id}/olas/{Format.Wave(Wave)}/entregables{(Kind_ == "wave" ? "" : $"?periodo={Kind_}")}");
     private string Kind(string kind) => Deliverables.For(Study).Any(k => k.Kind == kind) ? kind : throw new ResourceNotFoundException();
 
     [HttpGet("")]
     public async Task<IActionResult> Index(List<string>? sel, CancellationToken ct)
     {
         var chosen = sel is { Count: > 0 } ? [.. Deliverables.ForClient(Study).Select(k => k.Kind).Where(sel.Contains)] : Deliverables.ForClient(Study).Select(k => k.Kind).ToList();
-        var consistency = await service.Consistency(Study, Wave, ct);
-        return View("~/Views/Studies/Deliverables.cshtml", new DeliverablesPage(store.State(Study), chosen, consistency, service.Obstacles(Study, Wave, chosen, consistency), store.PublicationsOf(Study.Id)));
+        var consistency = await service.Consistency(Study, Code, ct);
+        return View("~/Views/Studies/Deliverables.cshtml", new DeliverablesPage(store.State(Study), chosen, consistency, service.Obstacles(Study, Code, chosen, consistency), store.PublicationsOf(Study.Id),
+            new FilterBar(Study.Waves.Select(w => w.Wave).Reverse().ToList(), Wave, Kind_, [], [], Study.LastWave!, store.PeriodOf(Study, Code))));
     }
 
     /// <summary>Cambio de ola desde el selector.</summary>
     [HttpGet("/estudios/{id}/ir-a-entregables")]
-    public IActionResult Go(string id, [FromQuery(Name = "ola")] string wave) =>
-        Study.Waves.Any(w => Format.Wave(w.Wave) == wave) ? Back($"/estudios/{Study.Id}/olas/{wave}/entregables") : throw new ResourceNotFoundException();
+    public IActionResult Go(string id, [FromQuery(Name = "ola")] string wave, string? periodo) =>
+        Study.Waves.Any(w => Format.Wave(w.Wave) == wave) ? Back($"/estudios/{Study.Id}/olas/{wave}/entregables{(Period.Kind(periodo) is var k and not "wave" ? $"?periodo={k}" : "")}") : throw new ResourceNotFoundException();
 
     [HttpPost("generar")]
     public async Task<IActionResult> Generate(string? tipo, CancellationToken ct)
     {
-        if (!store.CalculableWaves(Study).Contains(Wave)) { Fail($"La ola no está lista: falta {string.Join(" y ", store.Blockers(Study))}."); return Back(); }
+        if (!store.Ready(Study, Code)) { Fail($"La ola no está lista: falta {string.Join(" y ", store.Blockers(Study))}."); return Back(); }
         var kinds = tipo is null ? Deliverables.For(Study).Select(k => k.Kind) : [Kind(tipo)];
-        foreach (var k in kinds) await service.Generate(Study, Wave, k, ct);
-        store.Log(Shell.User.Name, $"Generó {(tipo is null ? "todos los entregables" : Deliverables.Find(tipo)!.Name)}, ola {Format.Wave(Wave)}");
+        foreach (var k in kinds) await service.Generate(Study, Code, k, ct);
+        store.Log(Shell.User.Name, $"Generó {(tipo is null ? "todos los entregables" : Deliverables.Find(tipo)!.Name)}, {Period.The(Code)[3..]}");
         Notify("Generado con las versiones vigentes. Queda en borrador hasta su revisión.");
         return Back();
     }
@@ -88,32 +92,32 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
     public IActionResult Review(string tipo, ReviewStatus estado)
     {
         if (Deliverables.ForClient(Study).All(k => k.Kind != tipo)) throw new ResourceNotFoundException();
-        if (store.Deliverable(Study, Wave, tipo).File is null || estado is not (ReviewStatus.InReview or ReviewStatus.Approved)) { Fail("Genere el entregable antes de revisarlo."); return Back(); }
-        lock (store.State(Study).Sync) store.State(Study).Reviews[StudyState.ReviewKey(Wave, tipo)] = estado;
-        store.Log(Shell.User.Name, $"{(estado == ReviewStatus.Approved ? "Aprobó" : "Envió a revisión")} {Deliverables.Find(tipo)!.Name}, ola {Format.Wave(Wave)}");
+        if (store.Deliverable(Study, Code, tipo).File is null || estado is not (ReviewStatus.InReview or ReviewStatus.Approved)) { Fail("Genere el entregable antes de revisarlo."); return Back(); }
+        lock (store.State(Study).Sync) store.State(Study).Reviews[StudyState.ReviewKey(Code, tipo)] = estado;
+        store.Log(Shell.User.Name, $"{(estado == ReviewStatus.Approved ? "Aprobó" : "Envió a revisión")} {Deliverables.Find(tipo)!.Name}, {Period.The(Code)[3..]}");
         return Back();
     }
 
     [HttpGet("archivo/{tipo}")]
     public IActionResult Open(string tipo)
     {
-        var file = store.Deliverable(Study, Wave, Kind(tipo)).File ?? throw new ResourceNotFoundException();
-        if (Deliverables.Find(tipo)!.Internal) store.Log(Shell.User.Name, $"Descargó {Deliverables.Find(tipo)!.Name} de {Study.Name}, ola {Format.Wave(Wave)}");
-        return File(file.Content, file.MediaType, $"{Format.Wave(Wave)}_{file.FileName}");
+        var file = store.Deliverable(Study, Code, Kind(tipo)).File ?? throw new ResourceNotFoundException();
+        if (Deliverables.Find(tipo)!.Internal) store.Log(Shell.User.Name, $"Descargó {Deliverables.Find(tipo)!.Name} de {Study.Name}, {Period.The(Code)[3..]}");
+        return File(file.Content, file.MediaType, $"{Period.Slug(Code)}_{file.FileName}");
     }
 
     [HttpPost("publicar")]
     public async Task<IActionResult> Publish(List<string> sel, bool verbatims, bool baseCliente, int horas, CancellationToken ct)
     {
         var kinds = Deliverables.ForClient(Study).Select(k => k.Kind).Where(sel.Contains).ToList();
-        var obstacles = service.Obstacles(Study, Wave, kinds, await service.Consistency(Study, Wave, ct));
+        var obstacles = service.Obstacles(Study, Code, kinds, await service.Consistency(Study, Code, ct));
         if (obstacles.Count > 0) { Fail("No se publicó. " + string.Join(" ", obstacles)); return Back(); }
         if (!baseCliente) kinds.Remove("excel_client");
         if (kinds.Count == 0) { Fail("No queda ningún entregable: permita descargar la base cliente o elija otro."); return Back(); }
-        var quotes = verbatims && store.State(Study).HasText ? AnalysisController.Quotes(store.State(Study), Wave, await engine.OpenText(Study.DatasetKey!, Wave, "similar", ct)).Select(q => q.Text).Take(3).ToList() : [];
-        store.AddPublication(Study, Wave, Shell.User.Name, DateTimeOffset.Now, kinds, verbatims, TimeSpan.FromHours(horas is 1 or 24 or 168 ? horas : 24), quotes);
-        store.Log(Shell.User.Name, $"Publicó la ola {Format.Wave(Wave)} para {Study.ClientName}");
-        Notify($"Ola {Format.Wave(Wave)} publicada para {Study.ClientName}.");
+        var quotes = verbatims && store.State(Study).HasText ? (await AnalysisController.Quotes(store.State(Study), engine, Study.DatasetKey!, store.PeriodOf(Study, Code).Waves, ct)).Quotes.Select(q => q.Text).Take(3).ToList() : [];
+        store.AddPublication(Study, Code, Shell.User.Name, DateTimeOffset.Now, kinds, verbatims, TimeSpan.FromHours(horas is 1 or 24 or 168 ? horas : 24), quotes);
+        store.Log(Shell.User.Name, $"Publicó {Period.The(Code)} para {Study.ClientName}");
+        Notify(Kind_ == "wave" ? $"Ola {Format.Wave(Wave)} publicada para {Study.ClientName}." : $"Se publicó {Period.The(Code)} para {Study.ClientName}.");
         return Back();
     }
 
@@ -122,13 +126,13 @@ public sealed class DeliverablesController(PlatformStore store, DeliverableServi
     {
         var p = store.PublicationsOf(Study.Id).FirstOrDefault(x => x.Id == publicacion) ?? throw new ResourceNotFoundException();
         store.Unpublish(p.Id);
-        store.Log(Shell.User.Name, $"Despublicó la ola {Format.Wave(p.Wave)} de {Study.ClientName}");
-        Notify($"La ola {Format.Wave(p.Wave)} ya no está visible para el cliente.");
+        store.Log(Shell.User.Name, $"Despublicó {Period.The(p.Wave)} de {Study.ClientName}");
+        Notify($"{Period.Title(p.Wave)}: ya no está visible para el cliente.");
         return Back();
     }
 }
 
-public sealed record DeliverablesPage(StudyState State, List<string> Chosen, List<ConsistencyRow> Consistency, List<string> Obstacles, IReadOnlyList<Publication> Publications);
+public sealed record DeliverablesPage(StudyState State, List<string> Chosen, List<ConsistencyRow> Consistency, List<string> Obstacles, IReadOnlyList<Publication> Publications, FilterBar Bar);
 
 [Authorize(Roles = Roles.Client)]
 public sealed class PortalController(PlatformStore store, EngineClient engine) : PageController
@@ -178,8 +182,8 @@ public sealed class PortalController(PlatformStore store, EngineClient engine) :
             file = new Artifact(link.Kind, content, media, kind.FileName, Convert.ToHexStringLower(SHA256.HashData(content)), DateTimeOffset.Now, "");
             store.ReplaceFile(p, link.Kind, file);
         }
-        store.Log(Shell.User.Name, $"Descargó {kind.Name}, ola {Format.Wave(p.Wave)}");
-        return File(file.Content, file.MediaType, $"{Format.Wave(p.Wave)}_{file.FileName}");
+        store.Log(Shell.User.Name, $"Descargó {kind.Name}, {Period.The(p.Wave)[3..]}");
+        return File(file.Content, file.MediaType, $"{Period.Slug(p.Wave)}_{file.FileName}");
     }
 }
 

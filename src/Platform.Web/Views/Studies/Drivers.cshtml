@@ -3,20 +3,21 @@
 @{
     ViewData["Title"] = "Drivers y multivariado"; ViewData["Activo"] = "drivers";
     var r = Model.Report; var b = Model.Bar;
-    ViewData["Contexto"] = $"{Shell.Study!.ClientName} · {Shell.Study.Name} · Ola {Format.Wave(b.Wave)}";
+    ViewData["Contexto"] = $"{Shell.Study!.ClientName} · {Shell.Study.Name} · {Period.Title(b.Info.Code)}";
     double Value(DriverItem i) => Model.Method switch { "correlation" => i.Correlation, "beta" => i.Beta, "johnson" => i.Johnson, _ => i.Shapley };
     void Method(string v, string t) { <button name="metodo" value="@v" aria-pressed="@(v == Model.Method ? "true" : "false")">@t</button> }
     var points = r.Items.Where(i => i.Performance is not null).Select(i => new { name = i.Name, x = i.Performance, y = Model.Method == "johnson" ? i.Johnson : i.Shapley }).ToList();
 }
-<div class="entre"><div class="pila gap4"><h1>Drivers y multivariado</h1><p class="sub">Qué atributos se asocian con la satisfacción general · Ola @Format.Wave(b.Wave)</p></div></div>
+<div class="entre"><div class="pila gap4"><h1>Drivers y multivariado</h1><p class="sub">Qué atributos se asocian con la satisfacción general · @Period.Title(b.Info.Code)</p></div></div>
 <partial name="_Blocked" model="b" />
 <div class="aviso info"><span><strong>Estos resultados muestran asociación, no causa.</strong> No prueban que mejorar un atributo suba la satisfacción.</span></div>
 <form method="get" action="/estudios/@Shell.Study.Id/drivers" hx-boost="true" class="fila fin gap16">
 <div class="campo" style="flex: 0 1 260px"><label for="dep">Variable dependiente</label><select id="dep" class="inp"><option>cex.satisfaction_overall</option></select></div>
-<div class="campo" style="flex: 0 1 140px"><label for="ola">Ola</label><select id="ola" name="ola" class="inp">@foreach (var w in b.Waves) {<option value="@Format.Wave(w)" selected="@(w == b.Wave)">@Format.Wave(w)</option>}</select></div>
+<partial name="_PeriodFilters" model="b" />
 <div class="campo" style="flex: 0 1 220px"><label for="perdidos">Perdidos</label><select id="perdidos" name="perdidos" class="inp"><option value="listwise">Excluir caso completo</option><option value="mean" selected="@(Model.Missing == "mean")">Imputar media</option></select></div>
 <div class="seg" role="group" aria-label="Método">@{ Method("correlation", "Correlación"); Method("beta", "Regresión"); Method("shapley", "Shapley"); Method("johnson", "Johnson"); }</div>
 <button class="btn sec" name="metodo" value="@Model.Method">Calcular</button></form>
+<partial name="_PeriodNote" model="b.Info" />
 <div class="g2">
 <section class="card pila3"><h2>Importancia y desempeño</h2>
 @if (points.Count > 0) { <div class="grafico alto" role="img" aria-label="Importancia y desempeño por atributo. Los valores están en la tabla siguiente." data-chart="@Ui.Data(new { type = "quadrant", points })"></div> }
@@ -34,7 +35,7 @@
 <tr><th scope="row">Ponderación</th><td class="n">Sin ponderar</td></tr>
 </tbody></table></div></section>
 </div>
-@if (r.Skipped.Count > 0) { <div class="aviso warning">Sin base suficiente en esta ola, quedan fuera: @string.Join(", ", r.Skipped).</div> }
+@if (r.Skipped.Count > 0) { <div class="aviso warning">Sin base suficiente en este periodo, quedan fuera: @string.Join(", ", r.Skipped).</div> }
 <h2>Análisis multivariado</h2>
 @if (r.Segments.Count == 0) { <div class="aviso warning">No hay casos completos suficientes para segmentar.</div> }
 else {

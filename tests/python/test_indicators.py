@@ -9,7 +9,7 @@ import pytest
 from engine.core.bases import effective_base, publish
 from engine.core.rules import Rules
 from engine.core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
-from engine.core.waves import compare_questionnaires, resolve_period
+from engine.core.waves import compare_questionnaires, period_code, period_title, previous_period, resolve_period
 from engine.modules.bht import indicators as bht
 from engine.modules.cex import indicators as cex
 from engine.techniques import significance as sig
@@ -120,6 +120,22 @@ def test_periods():
     assert resolve_period(waves, "202604", "m3") == ["202603", "202604"]  # febrero no existe y no se inventa
     assert resolve_period(waves, "202601", "m3") == ["202511", "202512", "202601"]
     assert resolve_period(waves, "202602", "wave") == []
+    # El trimestre fijo es el mismo desde cualquiera de sus olas.
+    assert resolve_period(waves, "202601", "q") == resolve_period(waves, "202603", "q") == ["202601", "202603"]
+
+
+def test_comparison_periods_never_share_waves():
+    waves = [f"{y}{m:02}" for y in (2025, 2026) for m in range(1, 13)]
+    assert previous_period(waves, "202611", "wave") == ("202610", ["202610"])
+    assert previous_period(waves, "202601", "q")[1] == ["202510", "202511", "202512"]
+    assert previous_period(waves, "202611", "m3")[1] == ["202606", "202607", "202608"]
+    assert previous_period(waves, "202603", "ytd")[1] == ["202501", "202502", "202503"]
+    assert previous_period(waves, "202501", "ytd")[1] == [] == previous_period(waves, "202501", "wave")[1]
+    for period in ("wave", "q", "m3", "m6", "m12", "ytd"):
+        for w in waves:
+            assert not set(resolve_period(waves, w, period)) & set(previous_period(waves, w, period)[1])
+            assert len(period_code(w, period)) == 6
+    assert [period_title("202601", p) for p in ("wave", "q", "m3", "ytd")] == ["ola 2026-01", "T1 2026", "nov 2025–ene 2026", "ene–ene 2026"]
 
 
 def test_questionnaire_comparison_kinds():

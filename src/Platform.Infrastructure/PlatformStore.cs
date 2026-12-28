@@ -77,7 +77,10 @@ public sealed class StudyState
     public Dictionary<string, ResolutionChoice> Resolutions { get; set; } = [];
     public bool ChangesApplied { get; set; }
     public Dictionary<string, WeightChoice> Weights { get; set; } = [];
+    /// <summary>Cambia con el peso de las olas. Ponderar un periodo no vence lo ya aprobado de sus olas.</summary>
     public int WeightVersion { get; set; } = 1;
+    /// <summary>Última versión del peso de cada periodo, aunque ya no esté en uso.</summary>
+    public Dictionary<string, int> PeriodWeightVersions { get; set; } = [];
     public TablePlan Plan { get; set; } = new([], []);
     public int PlanVersion { get; set; } = 1;
     public int CodebookVersion { get; set; } = 1;
@@ -91,7 +94,22 @@ public sealed class StudyState
 
     public int PendingMappings => Mapping.Count(m => m.Status == MappingStatus.Suggested);
     public int PendingChanges => ChangesApplied ? 0 : ChangeKeys.Count(k => !Resolutions.ContainsKey(k));
-    public string WeightName => !Real ? $"rim_v{WeightVersion}" : Weights.Count > 0 ? $"peso_v{WeightVersion - 1}" : HasWeight ? "peso del archivo" : "sin ponderar";
+    public string WeightName => !Real ? $"rim_v{WeightVersion}" : Weights.Keys.Any(k => Period.KindOf(k) == "wave") ? $"peso_v{WeightVersion - 1}" : HasWeight ? "peso del archivo" : "sin ponderar";
+    /// <summary>El peso que usa una ola o un periodo. Un periodo sin peso propio conserva el de cada ola.</summary>
+    public string WeightLabel(string code) => Period.KindOf(code) == "wave" ? WeightName : Weights.ContainsKey(code) ? $"peso_{Period.Slug(code)}_v{PeriodWeightVersions.GetValueOrDefault(code, 1)}" : "peso de su ola";
+
+    /// <summary>Los pesos que intervienen en un cálculo: los de las olas y, en un periodo, los de su mismo tipo, por la comparación y la tendencia.</summary>
+    public string WeightKey(string code) => Period.KindOf(code) is var kind and not "wave"
+        ? string.Join(";", Weights.Keys.Where(k => Period.KindOf(k) == kind).Order(StringComparer.Ordinal).Select(WeightLabel).Prepend(WeightName)) : WeightName;
+
+    public void SetWeight(string code, WeightChoice choice)
+    {
+        if (choice.Method == "waves") Weights.Remove(code);
+        else Weights[code] = choice;
+        if (Period.KindOf(code) == "wave") WeightVersion++;
+        else if (choice.Method != "waves") PeriodWeightVersions[code] = PeriodWeightVersions.GetValueOrDefault(code) + 1;
+    }
+
     public WaveFile? File(string wave) => Files.FirstOrDefault(f => f.Wave == wave);
 }
 
@@ -150,7 +168,7 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
         new("loyalty", "Índice de lealtad", "Fórmula pendiente", "CEX", true, RuleStatus.Unconfirmed),
         new("churn", "Riesgo de fuga", "Reglas pendientes", "CEX", true, RuleStatus.Unconfirmed),
         new("equity", "Brand equity", "Fórmula pendiente", "BHT", true, RuleStatus.Unconfirmed),
-        new("moving", "Promedio móvil", "Casos agrupados", "CEX, BHT", false, RuleStatus.Unconfirmed),
+        new("moving", "Trimestres, periodos móviles y YTD", "Una sola base con todas las encuestas", "CEX, BHT", false, RuleStatus.Unconfirmed),
         new("min_base", "Base que se oculta", "Menos de 30", "CEX, BHT", false, RuleStatus.Unconfirmed) { BlocksPublishing = true },
         new("warn_base", "Base con advertencia", "30 a 49", "CEX, BHT", false, RuleStatus.Unconfirmed) { BlocksPublishing = true },
         new("ces", "CES, notas favorables", "6 y 7 en escala 1 a 7", "CEX", false, RuleStatus.Unconfirmed) { BlocksPublishing = true },
@@ -301,18 +319,37 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
         return Blockers(study).Count > 0 ? all[..^1] : all;
     }
 
-    public EngineQuery Query(Study study, string wave) => new()
+    /// <summary>Las olas del periodo que se pueden calcular, las que faltan y con qué se compara.</summary>
+    public PeriodInfo PeriodOf(Study study, string code, bool previous = true)
     {
-        Study = study.DatasetKey!, Waves = [.. CalculableWaves(study)], Wave = wave, Rules = Rules, Weights = new(State(study).Weights),
+        var (s, ready) = (State(study), CalculableWaves(study));
+        var months = Period.MonthsOf(code);
+        return new(code, [.. ready.Where(months.Contains)], [.. months.Where(m => !ready.Contains(m))], s.Weights.ContainsKey(code), s.WeightLabel(code),
+            previous && Period.KindOf(code) != "wave" ? PeriodOf(study, Period.Previous(code), false) : null);
+    }
+
+    /// <summary>Un trimestre se puede calcular aunque falten meses; los demás periodos necesitan la ola en que terminan.</summary>
+    public bool Ready(Study study, string code) => CalculableWaves(study).Contains(EndWave(study, code));
+
+    private string EndWave(Study study, string code) =>
+        Period.KindOf(code) == "q" ? CalculableWaves(study).LastOrDefault(w => Period.Contains(code, w)) ?? Period.End(code) : Period.End(code);
+
+    /// <summary>`code`: una ola o un periodo.</summary>
+    public EngineQuery Query(Study study, string code) => new()
+    {
+        Study = study.DatasetKey!, Waves = [.. CalculableWaves(study)], Wave = EndWave(study, code), Period = Period.KindOf(code), Rules = Rules, Weights = new(State(study).Weights),
     };
 
-    public EngineQuery PlanQuery(Study study, string wave)
+    /// <summary>Una ola se puede ponderar antes de que el estudio quede listo para calcular.</summary>
+    public EngineQuery WeightQuery(Study study, string code) => Period.KindOf(code) == "wave" ? Query(study, code) with { Waves = [code] } : Query(study, code);
+
+    public EngineQuery PlanQuery(Study study, string code)
     {
         var plan = State(study).Plan;
-        return Query(study, wave) with
+        return Query(study, code) with
         {
             Questions = plan.Questions, Banners = plan.Banners, Percent = plan.Percent, Weighted = plan.Weighted, Show95 = plan.Show95, Show90 = plan.Show90,
-            Correct = plan.Correct, Reference = plan.Reference.Length > 0 ? plan.Reference : null, Filters = plan.Zone.Length > 0 ? new() { ["zone"] = plan.Zone } : [],
+            Correct = plan.Correct, Reference = plan.Reference.Length > 0 && Period.KindOf(code) == "wave" ? plan.Reference : null, Filters = plan.Zone.Length > 0 ? new() { ["zone"] = plan.Zone } : [],
         };
     }
 
@@ -320,8 +357,9 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
     {
         var s = State(study);
         var request = kind == "excel_tables" ? $"{kind}:{wave}:plan{s.PlanVersion}" : $"{kind}:{wave}";
+        if (Period.KindOf(wave) != "wave") request += ":" + string.Join(",", PeriodOf(study, wave).Waves);
         if (s.Real) request = $"{study.DatasetKey}:{request}";
-        return RunKey.Compute(s.DataVersion, s.MappingVersion, s.WeightName, RuleSetVersion, s.CodingVersion, EngineVersion, request);
+        return RunKey.Compute(s.DataVersion, s.MappingVersion, s.WeightKey(wave), RuleSetVersion, s.CodingVersion, EngineVersion, request);
     }
 
     /// <summary>El entregable vigente. Si cambió una versión, el anterior deja de usarse.</summary>
@@ -352,10 +390,11 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
         var s = State(study);
         Dictionary<string, Artifact?> files;
         lock (s.Sync) files = kinds.ToDictionary(k => k, k => s.Artifacts.GetValueOrDefault((wave, k)));
+        var query = PlanQuery(study, wave);
         var replaced = _publications.Values.Where(p => p.StudyId == study.Id && p.Wave == wave).ToList();
         var publication = new Publication(NewId(), study.Id, wave, at, by, files, verbatims, life)
         {
-            Snapshot = PlanQuery(study, wave) with { Waves = [.. study.Waves.Select(w => w.Wave).Where(w => string.CompareOrdinal(w, wave) <= 0)] }, Quotes = quotes,
+            Snapshot = query with { Waves = [.. query.Waves.Where(w => string.CompareOrdinal(w, query.Wave) <= 0)] }, Quotes = quotes,
         };
         sql?.AddPublication(study, publication);
         foreach (var old in replaced) _publications.TryRemove(old.Id, out _);
@@ -365,7 +404,10 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
     public void ReplaceFile(Publication p, string kind, Artifact file) =>
         _publications.AddOrUpdate(p.Id, p, (_, current) => current with { Files = new Dictionary<string, Artifact?>(current.Files) { [kind] = file } });
 
-    public IReadOnlyList<Publication> PublicationsOf(string studyId) => [.. _publications.Values.Where(p => p.StudyId == studyId).OrderByDescending(p => p.Wave, StringComparer.Ordinal)];
+    /// <summary>Por mes en que termina; en el mismo mes, primero la ola.</summary>
+    private static string Newest(Publication p) => ((EngineQuery)p.Snapshot).Wave + (Period.KindOf(p.Wave) == "wave" ? "1" : "0") + p.Wave;
+
+    public IReadOnlyList<Publication> PublicationsOf(string studyId) => [.. _publications.Values.Where(p => p.StudyId == studyId).OrderByDescending(Newest, StringComparer.Ordinal)];
 
     public void Unpublish(string id)
     {
@@ -374,7 +416,7 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
     }
 
     public IReadOnlyList<(Study Study, Publication Publication)> PublishedFor(UserAccount user) => [.. _publications.Values
-        .Where(p => _studies[p.StudyId].ClientId == user.ClientId).OrderByDescending(p => p.Wave, StringComparer.Ordinal).Select(p => (_studies[p.StudyId], p))];
+        .Where(p => _studies[p.StudyId].ClientId == user.ClientId).OrderByDescending(Newest, StringComparer.Ordinal).Select(p => (_studies[p.StudyId], p))];
 
     public (Study Study, Publication Publication)? FindPublication(UserAccount user, string id) =>
         _publications.TryGetValue(id, out var p) && _studies[p.StudyId] is { } s && s.ClientId == user.ClientId ? (s, p) : null;
@@ -422,4 +464,10 @@ public sealed class PlatformStore(EngineClient engine, SqlStorage? sql = null)
     public static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
     private static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)));
+}
+
+public sealed record PeriodInfo(string Code, IReadOnlyList<string> Waves, IReadOnlyList<string> Missing, bool OwnWeight, string WeightName, PeriodInfo? Previous)
+{
+    public string Kind => Period.KindOf(Code);
+    public string Name => Period.Name(Code);
 }

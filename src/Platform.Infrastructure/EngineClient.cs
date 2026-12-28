@@ -39,9 +39,9 @@ public sealed class EngineClient(HttpClient http, IOptions<EngineOptions> option
     public Task<QuestionCatalog> Questions(string study, CancellationToken ct = default) => Get<QuestionCatalog>($"studies/{study}/questions", ct);
     public Task<OpenText> OpenText(string study, string wave, string mode, CancellationToken ct = default) =>
         Get<OpenText>($"studies/{study}/open-text/{wave}?mode={Uri.EscapeDataString(mode)}", ct);
-    public Task<WeightReport> Weight(string study, string wave, WeightChoice choice, CancellationToken ct = default) =>
-        Post<WeightReport>("weighting", new { study, wave, choice.Method, choice.Rules, choice.Targets }, ct);
-    public Task<WeightOptions> WeightOptions(string study, string wave, CancellationToken ct = default) => Get<WeightOptions>($"studies/{study}/weight-options/{wave}", ct);
+    public Task<WeightReport> Weight(EngineQuery q, WeightChoice choice, CancellationToken ct = default) =>
+        Post<WeightReport>("weighting", new { q.Study, q.Wave, q.Period, q.Waves, q.Weights, choice.Method, choice.Rules, choice.Targets }, ct);
+    public Task<WeightOptions> WeightOptions(string study, IReadOnlyList<string> waves, CancellationToken ct = default) => Get<WeightOptions>($"studies/{study}/weight-options/{waves[^1]}?waves={string.Join(",", waves)}", ct);
     public Task<ImportedFile> Import(string study, string file, CancellationToken ct = default) => Post<ImportedFile>($"real/{study}/files/{file}", new { }, ct);
     public Task<SplitPreview> Split(string study, string file, SplitQuery q, CancellationToken ct = default) => Post<SplitPreview>($"real/{study}/files/{file}/split", q, ct);
     public Task<DataSummary> Describe(string study, string file, DescribeQuery q, CancellationToken ct = default) => Post<DataSummary>($"real/{study}/files/{file}/variables", q, ct);

@@ -424,6 +424,36 @@ public sealed partial class RealTests : IAsyncLifetime
             Assert.Contains("Seleccione al menos un entregable", await Send(admin, $"/estudios/{id}{wave2}/entregables", $"/estudios/{id}{wave2}/entregables/publicar", new() { ["sel"] = "spss", ["horas"] = "24" }));
             Assert.Empty(store.PublicationsOf(id));
 
+            // El trimestre es una sola base con las dos olas y tiene su propio peso. La ola conserva el suyo.
+            var quarter = $"/estudios/{id}{wave2}/ponderacion?periodo=q";
+            Assert.Contains("Peso de su ola, en uso", await admin.Html(quarter));
+            var before = await admin.Html($"/estudios/{id}/cex?periodo=q");
+            Assert.Contains("una sola base con 2 olas, 2026-10, 2026-11", before);
+            Assert.Contains("600 casos", before);
+            Assert.Contains("Sin datos de 2026-12", before);
+            await admin.PostMany(quarter, $"/estudios/{id}{wave2}/ponderacion", [.. fields, new("periodo", "q")]);
+            Assert.Equal(["2026T4", "202611"], store.State(Study()).Weights.Keys.Order(StringComparer.Ordinal).Reverse());
+            Assert.Contains("Usa su propia ponderación (peso_2026-T4_v1)", await admin.Html($"/estudios/{id}/cex?periodo=q"));
+            Assert.Equal("peso_v1", store.State(Study()).WeightName);
+            Assert.NotNull(store.Deliverable(Study(), "202611", "excel_client").File); // lo de la ola sigue vigente
+            Assert.Contains("cada encuesta conserva el peso de su ola", await admin.Html($"/estudios/{id}/cex?periodo=m3"));
+            foreach (var url in new[] { "/tablas/estandar?periodo=q", "/drivers?periodo=ytd", $"{wave2}/entregables?periodo=q", $"{wave2}/ponderacion?periodo=ytd", $"{wave2}/ponderacion?periodo=q&metodo=cells" })
+                await admin.Html($"/estudios/{id}{url}");
+
+            // Entregables del trimestre: aparte de los de la ola, los mismos desde cualquiera de sus olas.
+            var deliver = $"/estudios/{id}{wave2}/entregables?periodo=q";
+            await Send(admin, deliver, $"/estudios/{id}{wave2}/entregables/generar?periodo=q", []);
+            Assert.Contains("3 de 3 indicadores", await admin.Html(deliver));
+            Assert.Contains("3 de 3 indicadores", await admin.Html($"/estudios/{id}/olas/2026-10/entregables?periodo=q"));
+            sav = await admin.Http.GetAsync($"/estudios/{id}{wave2}/entregables/archivo/spss?periodo=q", TestContext.Current.CancellationToken);
+            Assert.Equal("2026-T4_base_procesada.sav", sav.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+
+            // Volver al peso de cada ola quita el del trimestre. Se elige otra vez para comprobar que se conserva al reiniciar.
+            await admin.Post(quarter, $"/estudios/{id}{wave2}/ponderacion", new() { ["periodo"] = "q", ["metodo"] = "waves", ["minimo"] = "0,2", ["maximo"] = "5", ["iteraciones"] = "100", ["convergencia"] = "0,0001" });
+            Assert.Equal(["202611"], store.State(Study()).Weights.Keys);
+            Assert.Null(store.Deliverable(Study(), "2026T4", "excel_client").File);
+            await admin.PostMany(quarter, $"/estudios/{id}{wave2}/ponderacion", [.. fields, new("periodo", "q")]);
+
             // Quien no tiene acceso recibe 404; con acceso, entra. Restablecer cierra la sesión.
             var created = await admin.Post("/administracion", "/administracion/usuarios", new() { ["nombre"] = "Ana Inventada", ["correo"] = "ana@prueba.invalid", ["rol"] = Roles.Analyst });
             var temporary = Temporary().Match(await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Groups[1].Value;
@@ -456,8 +486,9 @@ public sealed partial class RealTests : IAsyncLifetime
             var store = app.Services.GetRequiredService<PlatformStore>();
             var study = store.StudiesFor(store.Users.Single(u => u.Role == Roles.Admin)).Single();
             Assert.Equal(["202610", "202611"], store.CalculableWaves(study));
-            Assert.Equal("peso_v1", store.State(study).WeightName);
-            Assert.NotEmpty(store.State(study).Artifacts.Single(a => a.Key.Kind == "excel_client").Value.Content);
+            Assert.Equal(("peso_v1", "peso_2026-T4_v2"), (store.State(study).WeightName, store.State(study).WeightLabel("2026T4")));
+            Assert.NotEmpty(store.State(study).Artifacts[("202611", "excel_client")].Content);
+            Assert.NotEmpty(store.State(study).Artifacts[("2026T4", "excel_client")].Content);
             Assert.Contains(store.Audit(), a => a.Action.Contains("Resolvió ID duplicados"));
         }
         // La auditoría no se puede modificar ni desde fuera de la aplicación.

@@ -1,0 +1,14 @@
+@model PeriodInfo
+@inject Shell Shell
+@if (Model.Kind != "wave" && Model.Waves.Count > 0)
+{
+    var weighting = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Model.Waves[^1])}/ponderacion?periodo={Model.Kind}";
+    <div class="aviso info"><strong>@Period.Title(Model.Code): una sola base con @(Model.Waves.Count == 1 ? "una ola" : $"{Model.Waves.Count} olas"), @string.Join(", ", Model.Waves.Select(Format.Wave)).</strong>
+    <span>Las encuestas se calculan juntas; no se promedian los resultados de cada mes.@(Model.Missing.Count > 0 ? $" Sin datos de {string.Join(", ", Model.Missing.Select(Format.Wave))}{(Model.Kind == "q" ? ": trimestre incompleto" : "")}." : "")</span>
+    <span>@(Model.OwnWeight ? $"Usa su propia ponderación ({Model.WeightName})." : $"Sin ponderación propia: cada encuesta conserva el {Model.WeightName}.")@if (Shell.CanProcess && ViewData["Activo"] as string != "ponderacion") {<text> <a href="@weighting">@(Model.OwnWeight ? "Cambiarla" : "Ponderar este periodo")</a></text>}</span>
+    @if (ViewData["Comparar"] is true)
+    {
+        <span>@(Model.Previous is not { } p ? "" : p.Waves.Count == 0 ? $"Sin comparación: no hay olas de {p.Name}." : $"Se compara con {p.Name} ({string.Join(", ", p.Waves.Select(Format.Wave))}).{(p.OwnWeight != Model.OwnWeight ? $" Solo {(p.OwnWeight ? p.Name : Model.Name)} tiene ponderación propia: parte de la diferencia puede deberse a eso." : "")}")</span>
+    }
+    </div>
+}
