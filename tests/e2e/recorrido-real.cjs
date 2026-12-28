@@ -137,7 +137,11 @@ function totp(key) {
     await button.click(); await page.waitForLoadState('networkidle'); await page.goto(base + '/administracion');
   }
   await page.goto(`${base}${two}/entregables`); await page.click('text=/Regenerar todos|Generar todos/'); await page.waitForSelector('text=Generado con las versiones');
-  for (const state of ['InReview', 'Approved']) for (let i = 0; i < 4; i++) { await page.locator(`button[name=estado][value=${state}]`).first().click(); await page.waitForLoadState('networkidle'); await page.waitForTimeout(250); }
+  for (const state of ['InReview', 'Approved']) for (let left = 3; left >= 0; left--) {
+    const buttons = page.locator(`button[name=estado][value=${state}]`);
+    await buttons.first().click();
+    await page.waitForFunction(([v, n]) => document.querySelectorAll(`button[name=estado][value=${v}]`).length === n, [state, left]); // la respuesta ya llegó
+  }
   await page.goto(`${base}${two}/entregables`); await page.waitForLoadState('networkidle');
   await check('25-listo-para-publicar');
   await page.click('button:text-is("Publicar")'); await page.waitForSelector('text=publicada para Cliente inventado');
