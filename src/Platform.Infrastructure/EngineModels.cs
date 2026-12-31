@@ -52,6 +52,7 @@ public record SplitQuery(string? Variable, bool Date, List<int> Drop)
 }
 public record RecordQuery(WaveSelection? Select, List<int> Drop, string? Id)
 {
+    public ConsentQuery? Consent { get; init; }
     public List<int>? Only { get; init; }
     public List<string> Ids { get; init; } = [];
     public string? Variable { get; init; }
@@ -63,7 +64,7 @@ public record RecordQuery(WaveSelection? Select, List<int> Drop, string? Id)
     public bool Codes { get; init; }
     public int Most { get; init; } = 60;
 }
-public record DescribeQuery(WaveSelection? Select, List<int> Drop);
+public record DescribeQuery(WaveSelection? Select, List<int> Drop, ConsentQuery? Consent = null);
 public record VariableSummary(string Name, string Label, string Kind, int Options, bool Personal, int Answered, int Distinct, double? Low, double? High, double? Mean);
 public record DataSummary(int Cases, List<VariableSummary> Variables);
 public record RecordRow(int Row, string Id, List<string> Cells);
@@ -74,7 +75,9 @@ public record SplitGroup(string Value, string Label, int Cases, string? First, s
 public record SplitPreview(int Cases, List<SplitVariable> ByValue, List<SplitVariable> ByDate, string? Variable, bool Date, List<SplitGroup> Groups, int Without, int Outside = 0, string? Low = null, string? High = null);
 public record DefinitionVariable(string Name, string Alias, string? Concept, int? Low, int? High, bool Reverse, int[]? Top, int[]? Bottom, double[] Missing);
 public record DefinitionChange(string Wave, string Kind, List<string> Names, string Resolution);
-public record StudyDefinition(List<DefinitionWave> Waves, List<DefinitionVariable> Variables, List<DefinitionChange> Changes);
+public record StudyDefinition(List<DefinitionWave> Waves, List<DefinitionVariable> Variables, List<DefinitionChange> Changes, ConsentQuery? Consent = null);
+/// <summary>Values: códigos que significan «no autoriza»; vacío es «sin respuesta». Hide: lo que se oculta solo en esos registros.</summary>
+public record ConsentQuery(string Variable, List<string> Values, List<string> Hide, Dictionary<string, string> Renamed);
 public record WeightOptionRow(string Label, double Unweighted);
 public record WeightVariable(string Name, string Method, List<WeightOptionRow> Rows);
 public record WeightOptions(bool HasWeight, bool Synthetic, List<WeightVariable> Variables);

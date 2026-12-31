@@ -15,8 +15,9 @@ import pyreadstat
 ENDS = {1.0: "Muy insatisfecho", 7.0: "Muy satisfecho", 99.0: "No sabe / No responde"}
 LABELS = dict(FOLIO="Folio de la encuesta", FECHA="Fecha de la entrevista", NOMBRE_CLIENTE="Nombre", FONO="Teléfono", P1="Satisfacción general con el servicio",
               P2="¿Qué tan probable es que recomiende la empresa?", P4_1="Satisfacción con: el tiempo de espera", P4_2="Satisfacción con: la amabilidad del personal",
-              P4_3="Satisfacción con: la solución entregada", D1="Sexo", D2="Zona", CANAL="Canal de atención", REGALO="¿Recibió un regalo?", COMENT="Comentarios sobre su experiencia")
-VALUES = dict(P1=ENDS, P4_1=ENDS, P4_2=ENDS, P4_3=ENDS, D1={1.0: "Hombre", 2.0: "Mujer"}, CANAL={1.0: "Sucursal", 2.0: "Web"}, REGALO={1.0: "Sí", 2.0: "No"})
+              P4_3="Satisfacción con: la solución entregada", D1="Sexo", D2="Zona", CANAL="Canal de atención", REGALO="¿Recibió un regalo?", COMENT="Comentarios sobre su experiencia",
+              AUTORIZA="¿Autoriza compartir sus respuestas junto con sus datos?")
+VALUES = dict(P1=ENDS, P4_1=ENDS, P4_2=ENDS, P4_3=ENDS, D1={1.0: "Hombre", 2.0: "Mujer"}, CANAL={1.0: "Sucursal", 2.0: "Web"}, REGALO={1.0: "Sí", 2.0: "No"}, AUTORIZA={1.0: "Sí, autorizo", 2.0: "No autorizo"})
 TEXTS = ["Muy buena atención", "La espera fue muy larga", "Llámenme al +56 9 1234 5678", "", "Rápido y amable", "La espera fue larga"]
 
 
@@ -32,7 +33,8 @@ def cases(month: int, zones: list[str], repeat: bool) -> dict[str, list]:
     data = dict(FOLIO=[month * 1000.0 + i for i in range(n)], FECHA=[dt.date(2026, month, 1 + i % 28) for i in range(n)], NOMBRE_CLIENTE=[f"Persona inventada {i}" for i in range(n)],
                 FONO=[912345000.0 + i for i in range(n)], P1=block * 3, P2=nps * 3, P4_1=attribute(1), P4_2=attribute(3), P4_3=attribute(7),
                 D1=[1.0 + (i * 13 // 7) % 2 for i in range(n)], D2=[1.0 + (i * 11 // 3) % len(zones) for i in range(n)], CANAL=[1.0 + (i // 3) % 2 for i in range(n)],
-                REGALO=[1.0 + (i // 5) % 2 for i in range(n)], COMENT=[TEXTS[(i * 5) % 6] for i in range(n)])
+                REGALO=[1.0 + (i // 5) % 2 for i in range(n)], COMENT=[TEXTS[(i * 5) % 6] for i in range(n)],
+                AUTORIZA=[2.0 if i % 10 == 9 else 1.0 for i in range(n)])
     if repeat:
         data = {k: [*v, v[0]] for k, v in data.items()}
     return data

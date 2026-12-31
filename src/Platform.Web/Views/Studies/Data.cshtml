@@ -17,7 +17,8 @@
 <form method="get" action="@root" hx-boost="true" class="fila fin gap16"><input type="hidden" name="vista" value="@(Model.Records ? "registros" : "variables")"><input type="hidden" name="codigos" value="@(Model.Codes ? "true" : "false")">
 <div class="campo" style="flex: 1 1 320px"><label for="fuente">Qué quiere ver</label><select id="fuente" name="fuente" class="inp" data-auto><optgroup label="Histórico procesado">@foreach (var s in Model.Sources.Where(s => !s.Whole)) { <option value="@s.Key" selected="@(s == Model.Source)">@s.Name</option> }</optgroup><optgroup label="Archivos cargados">@foreach (var s in Model.Sources.Where(s => s.Whole)) { <option value="@s.Key" selected="@(s == Model.Source)">@s.Name (@Format.DateTime(s.File.Upload.At))</option> }</optgroup></select></div>
 <div class="campo" style="flex: 1 1 260px"><label for="buscar">Buscar variables por nombre o etiqueta</label><input id="buscar" name="buscar" class="inp" value="@Model.Search"></div><button class="btn sec">Buscar</button></form>
-<p class="cap">@(Model.Source.Whole ? "Es el archivo tal como se cargó: incluye las olas descartadas y los registros eliminados." : "Son los registros que entran en los cálculos de la ola, sin los eliminados.")@(personal > 0 ? $" {personal} {(personal == 1 ? "variable tiene datos personales y no se muestra" : "variables tienen datos personales y no se muestran")}." : "")</p>
+<p class="cap">@(Model.Source.Whole ? "Es el archivo tal como se cargó: incluye las olas descartadas y los registros eliminados." : "Son los registros que entran en los cálculos de la ola, sin los eliminados.")@(personal > 0 ? $" {personal} {(personal == 1 ? "variable no tiene" : "variables no tienen")} sus valores en la lectura actual: vuelva a leer el archivo en Carga." : "")</p>
+@if (Shell.Real && Model.Hidden > 0) { <p class="cap">En quienes no autorizan compartir sus datos, @Model.Hidden @(Model.Hidden == 1 ? "variable aparece" : "variables aparecen") como «No autoriza».</p> }
 <div class="seg" role="group" aria-label="Vista"><a class="btn quieto" href="@Go(true, null)" aria-current="@(Model.Records ? "true" : null)">Registros</a><a class="btn quieto" href="@Go(false, null)" aria-current="@(Model.Records ? null : "true")">Variables y valores</a></div>
 </section>
 @if (Model.Records)
@@ -63,7 +64,7 @@ else
 @foreach (var v in Model.Found)
 {
 <tr class="@(v == Model.By ? "sel" : "")"><th scope="row" class="mono">@if (v.Personal) {@v.Name} else {<a href="@Go(false, v.Name)">@v.Name</a>}</th><td>@(v.Label == v.Name ? "" : v.Label)</td>
-@if (v.Personal) { <td colspan="4">@Ui.Badge("neutral", "Dato personal, no se muestra")</td> }
+@if (v.Personal) { <td colspan="4">@Ui.Badge("neutral", "Falta volver a leer el archivo")</td> }
 else { <td>@Kind(v)</td><td class="n">@Format.Integer(v.Answered)</td><td class="n">@Format.Integer(Model.Cases - v.Answered)</td><td class="n">@Format.Integer(v.Distinct)</td> }
 </tr>
 }

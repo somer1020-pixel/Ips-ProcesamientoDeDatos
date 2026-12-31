@@ -92,7 +92,7 @@ public static class Deliverables
     private static readonly DeliverableKind[] All =
     [
         new("excel_tables", "Tablas en Excel", "Una hoja por tabla, con índice", "tablas.xlsx"),
-        new("excel_client", "Base cliente en Excel", "Una fila por encuesta, sin datos personales", "base_cliente.xlsx"),
+        new("excel_client", "Base cliente en Excel", "Una fila por encuesta, con etiquetas. Oculta lo definido en Autorización de datos", "base_cliente.xlsx"),
         new("spss", "Base procesada en SPSS", "Una fila por encuesta, con códigos, etiquetas, comentarios y peso. Solo para el equipo", "base_procesada.sav") { Internal = true },
         new("html", "Dashboard HTML", "Un archivo que funciona sin internet, solo resultados agregados", "dashboard.html"),
         new("pptx", "Presentación PowerPoint", "Láminas con textos automáticos por revisar", "presentacion.pptx"),

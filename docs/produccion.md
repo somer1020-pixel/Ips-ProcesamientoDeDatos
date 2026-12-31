@@ -62,11 +62,11 @@ dotnet Platform.Web.dll restablecer correo@empresa.com
 
 ## 8. Respaldos
 
-Respalde juntas la base y la carpeta de datos, con el sitio detenido o en el mismo momento: una apunta a la otra. Los respaldos contienen los archivos originales, con datos personales, y las claves del segundo factor. Guárdelos cifrados y con acceso restringido. Pruebe una restauración antes de usar la aplicación con clientes.
+Respalde juntas la base y la carpeta de datos, con el sitio detenido o en el mismo momento: una apunta a la otra. Los respaldos contienen los archivos originales, y los casos leídos, con datos personales, y las claves del segundo factor. Guárdelos cifrados y con acceso restringido. Pruebe una restauración antes de usar la aplicación con clientes.
 
 | Carpeta | Contenido |
 |---|---|
-| `studies/{estudio}/files` | Archivos originales (SPSS, o MDD y DDF) y sus casos sin datos personales |
+| `studies/{estudio}/files` | Archivos originales (SPSS, o MDD y DDF) y sus casos, con todas las variables |
 | `studies/{estudio}/snapshots` | Definición de cada versión calculada |
 | `deliverables` | Entregables generados |
 | `keys` | Claves de sesión. Si se pierden, solo hay que volver a ingresar |
@@ -78,4 +78,4 @@ Respalde juntas la base y la carpeta de datos, con el sitio detenido o en el mis
 - [ ] Confirmar las reglas de cálculo en Administración
 - [ ] Definir plazos de retención y frecuencia de respaldos
 - [ ] Probar una restauración
-- [ ] Revisar el mapeo: que toda variable con datos personales figure como «Protegida» o «Excluida»
+- [ ] Definir la regla en «Autorización de datos» y abrir la base cliente: quien no autoriza debe mostrar «No autoriza» en cada variable elegida

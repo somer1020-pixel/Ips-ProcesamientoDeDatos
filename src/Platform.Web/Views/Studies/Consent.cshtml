@@ -1,0 +1,35 @@
+@model ConsentPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Autorización de datos"; ViewData["Activo"] = "autorizacion";
+    var wave = Format.Wave(Shell.Wave!); var root = $"/estudios/{Shell.Study!.Id}/olas/{wave}/autorizacion"; var by = Model.By; var rule = Model.State.Consent;
+    string Short(string s) => s.Length > 90 ? s[..90] + "…" : s;
+    string Name(MappingItem m) => m.Label == m.Name ? m.Name : $"{m.Name} · {Short(m.Label)}";
+    int Cases(string code) => Model.Cases.GetValueOrDefault(code);
+}
+<div class="entre"><div class="pila gap4"><h1>Autorización de datos</h1><p class="sub">Elija la pregunta donde la persona autoriza compartir sus datos y qué se oculta solo en quienes no autorizan.</p></div>
+@if (rule is not null) { <form method="post" action="@root/quitar" asp-antiforgery="true" data-confirm="Las variables volverán a salir en todos los registros, también en quienes no autorizaron. ¿Continuar?"><button class="btn peligro">Quitar regla</button></form> }</div>
+<partial name="~/Views/Studies/_Reread.cshtml" model="Model.State" />
+@if (rule is null) { <div class="aviso warning"><strong>Todavía no hay una regla guardada</strong><span>Ninguna variable se oculta: todas salen de todos los registros.</span></div> }
+else { <div class="aviso success"><strong>Regla vigente</strong><span>Según @rule.Variable, @(rule.Hide.Count == 1 ? "se oculta una variable" : $"se ocultan {rule.Hide.Count} variables"). La guardó @rule.User el @Format.DateTime(rule.At).</span></div> }
+<form method="get" action="@root" hx-boost="true" class="card pila3"><h2>1. Pregunta de autorización</h2>
+<div class="campo"><label for="pregunta">Variable de respuesta</label><select id="pregunta" name="variable" class="inp" data-auto><option value="">Elegir…</option>@foreach (var q in Model.Questions) {<option value="@q.Name" selected="@(q.Name == by?.Name)">@Name(q)</option>}</select></div>
+@if (by is { Label.Length: > 90 }) { <p class="muted">@by.Label</p> }</form>
+@if (by is not null)
+{
+<form method="post" action="@root" asp-antiforgery="true" class="pila"><input type="hidden" name="variable" value="@by.Name">
+<section class="card pila3"><h2>2. Respuestas que significan «no autoriza»</h2>
+<div class="pila" style="gap: 0">
+@foreach (var o in by.Options) {<label class="chk"><input type="checkbox" name="valores" value="@o.Code" checked="@Model.Denied.Contains(o.Code)"><span>@o.Label <span class="cap">@Format.Integer(Cases(o.Code)) en @wave</span></span></label>}
+<label class="chk"><input type="checkbox" name="valores" value="sin-respuesta" checked="@Model.Denied.Contains("")"><span>Sin respuesta o «no sabe» <span class="cap">@Format.Integer(Cases("")) en @wave</span></span></label></div>
+<p class="cap">Si una ola no tiene esta pregunta, todos sus registros cuentan como sin respuesta.</p></section>
+<section class="card pila3"><h2>3. Variables que se ocultan en esos registros</h2>
+<p>Primero aparecen las que parecen datos personales. En los demás registros salen completas. Marque también los comentarios si pueden traer un nombre o un teléfono escrito.</p>
+<div class="scroll" style="max-height: 420px; overflow-y: auto" tabindex="0" role="region" aria-label="Variables para ocultar"><table class="t densa"><thead><tr><th scope="col" style="width: 30%">Ocultar</th><th scope="col" style="width: 50%">Etiqueta</th><th scope="col" style="width: 20%"></th></tr></thead><tbody>
+@foreach (var m in Model.Items) {<tr><th scope="row"><label class="chk"><input type="checkbox" name="ocultar" value="@m.Name" checked="@Model.Hidden.Contains(m.Name)"><span class="mono">@m.Name</span></label></th><td>@(m.Label == m.Name ? "" : m.Label)</td><td>@if (m.Personal) {@Ui.Badge("neutral", "Parece personal")}</td></tr>}
+</tbody></table></div>
+<div class="fila"><button class="btn">Guardar regla</button></div></section>
+</form>
+}
+<section class="card pila"><h3>Dónde se aplica</h3><p>En la base cliente, la base SPSS, las abiertas codificadas, los comentarios de los dashboards y «Base de datos». En Excel y en pantalla se lee «No autoriza»; en SPSS la celda queda vacía.</p>
+<p>Las tablas, los procesos y los indicadores no cambian: esas encuestas siguen contando. Solo si oculta los comentarios, los de quienes no autorizan dejan de contar en Preguntas abiertas. El archivo original tampoco se modifica. Lo ya publicado al cliente se conserva hasta que publique de nuevo.</p></section>

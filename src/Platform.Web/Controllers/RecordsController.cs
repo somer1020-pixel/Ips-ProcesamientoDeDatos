@@ -22,11 +22,11 @@ public sealed class RecordsController(PlatformStore store, EngineClient engine, 
     private RecordQuery Query(string? ids, string? variable, string? valor)
     {
         var file = File_;
-        string? Of(string concept) => State.Mapping.FirstOrDefault(m => m.Concept == concept && !m.Personal && m.Status is (MappingStatus.Approved or MappingStatus.Suggested))?.Name;
+        string? Of(string concept) => State.Mapping.FirstOrDefault(m => m.Concept == concept && m.Status is (MappingStatus.Approved or MappingStatus.Suggested))?.Name;
         var by = string.IsNullOrEmpty(variable) ? null : variable;
         return new RecordQuery(file.Select, State.Removed(file.FileId), Of("core.id"))
         {
-            Ids = Split(ids), Variable = by, Value = by is null || string.IsNullOrEmpty(valor) ? null : valor,
+            Consent = State.ConsentFor(file: true), Ids = Split(ids), Variable = by, Value = by is null || string.IsNullOrEmpty(valor) ? null : valor,
             Columns = [.. Shown.Select(Of).Append(by).OfType<string>().Distinct()], Limit = PageSize,
         };
     }
@@ -81,7 +81,7 @@ public sealed class RecordsController(PlatformStore store, EngineClient engine, 
         var text = new System.Text.StringBuilder("ID;Fila del archivo;Ola;Estado;Justificación;Eliminado por;Fecha;Restaurado por;Fecha de restauración\r\n");
         foreach (var r in State.Removals.Where(r => r.FileId == file.FileId).OrderBy(r => r.At))
             for (var offset = 0; offset < r.Rows.Count; offset += 5000)
-                foreach (var row in (await engine.Records(Study.Id, file.FileId, new RecordQuery(null, [], id) { Only = r.Rows, Offset = offset, Limit = 5000 }, ct)).Rows)
+                foreach (var row in (await engine.Records(Study.Id, file.FileId, new RecordQuery(null, [], id) { Consent = State.ConsentFor(file: true), Only = r.Rows, Offset = offset, Limit = 5000 }, ct)).Rows)
                     text.Append(string.Join(';', new[] { row.Id, $"{row.Row + 1}", Format.Wave(r.Wave), r.Active ? "Eliminado" : "Restaurado", r.Reason, r.User, Format.DateTime(r.At), r.RestoredBy ?? "", r.RestoredAt is { } at ? Format.DateTime(at) : "" }.Select(Cell))).Append("\r\n");
         return File([.. System.Text.Encoding.UTF8.Preamble, .. System.Text.Encoding.UTF8.GetBytes(text.ToString())], "text/csv; charset=utf-8", $"registros_eliminados_{Format.Wave(Wave)}.csv");
     }

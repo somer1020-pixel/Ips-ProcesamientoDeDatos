@@ -84,7 +84,7 @@ def test_lee_tipos_grillas_bloques_y_multiples(api, tmp_path):
     assert v["Clasificacion.D1"]["options"] == [["Hombre", "Hombre"], ["Mujer", "Mujer"]]  # sin números no se inventa un código
     assert v["REGALO"]["options"] == [["0", "No"], ["1", "Sí"]]
     df = pl.read_parquet(tmp_path / "datos/studies" / STUDY / "files" / A / "responses.parquet")
-    assert "NOMBRE_CLIENTE" not in df.columns and "FONO" not in df.columns
+    assert {"NOMBRE_CLIENTE", "FONO"} <= set(df.columns)  # nada se protege solo
     # P6: cuenta (bit 1, o múltiplos de 8), tarjeta (bit 2) y crédito (bit 4) de la posición 0 a 299: contado a mano.
     assert [df[f"P6{{{c}}}"].sum() for c in ("cuenta", "tarjeta", "credito")] == [150 + 38, 150, 148]
     assert df["DataCollection.StartTime"][0] == "2026-10-01"

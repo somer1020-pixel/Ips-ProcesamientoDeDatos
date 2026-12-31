@@ -55,6 +55,7 @@ public sealed record MappingItem(string Name, string Label, string? Concept, int
     /// <summary>Códigos que cuentan como «no sabe o no responde», separados por coma.</summary>
     public string Special { get; init; } = "";
     public string Battery { get; init; } = "";
+    /// <summary>Parece un dato personal. Es solo un aviso para la regla de autorización: no protege la variable.</summary>
     public bool Personal { get; init; }
     public bool Empty { get; init; }
     public IReadOnlyList<ValueOption> Options { get; init; } = [];

@@ -4,12 +4,12 @@
     ViewData["Title"] = "Mapeo de variables"; ViewData["Activo"] = "mapeo";
     var root = $"/estudios/{Shell.Study!.Id}/olas/{Format.Wave(Shell.Wave!)}";
     var all = Model.State.Mapping; var sel = Model.Selected;
-    int Count(MappingStatus s) => all.Count(m => m.Status == s && !m.Personal);
+    int Count(MappingStatus s) => all.Count(m => m.Status == s);
     string Pick(string name) => $"{root}/mapeo?variable={Uri.EscapeDataString(name)}&estado={Model.Status}&buscar={Uri.EscapeDataString(Model.Search)}";
-    string Concept(MappingItem m) => m.Personal ? "Dato personal, excluida" : m.Concept is null ? "Variable propia" : Model.State.Concepts.GetValueOrDefault(m.Concept, m.Concept);
+    string Concept(MappingItem m) => m.Concept is null ? "Variable propia" : Model.State.Concepts.GetValueOrDefault(m.Concept, m.Concept);
     var siblings = sel is { Status: MappingStatus.Suggested, Concept: "cex.attribute" } ? all.Count(m => m.Status == MappingStatus.Suggested && m.Concept == sel.Concept && m.Battery == sel.Battery && m.Scale == sel.Scale) : 0;
 }
-<div class="entre"><div class="pila gap4"><h1>Mapeo de variables</h1><p class="sub">@all.Count variables: @Count(MappingStatus.Approved) aprobadas, @Count(MappingStatus.Suggested) sugeridas, @Count(MappingStatus.Unmapped) propias, @Count(MappingStatus.Rejected) excluidas y @all.Count(m => m.Personal) con datos personales. La última ola se calcula cuando no quedan sugerencias sin revisar.</p></div>
+<div class="entre"><div class="pila gap4"><h1>Mapeo de variables</h1><p class="sub">@all.Count variables: @Count(MappingStatus.Approved) aprobadas, @Count(MappingStatus.Suggested) sugeridas, @Count(MappingStatus.Unmapped) propias y @Count(MappingStatus.Rejected) excluidas. La última ola se calcula cuando no quedan sugerencias sin revisar.</p></div>
 <div class="fila">@Ui.Badge("neutral", $"Versión v{Model.State.MappingVersion}")
 @if (Count(MappingStatus.Suggested) == 0) { <a class="btn" href="@root/carga">Ver validación</a> }</div></div>
 <partial name="~/Views/Studies/_Reread.cshtml" model="Model.State" />
@@ -30,20 +30,17 @@
 {
     var c = m == sel ? "sel" : "";
     <tr><th scope="row" class="mono @c"><a href="@Pick(m.Name)" hx-get="@Pick(m.Name)" hx-push-url="true" aria-current="@(m == sel ? "true" : null)">@m.Name</a></th><td class="@c">@m.Label</td><td class="@c">@Concept(m)</td>
-    <td class="@c">@if (m.Concept is not null && m.Confidence > 0) {<div class="fila junta"><span class="barra mini-barra"><i style="width: @m.Confidence%"></i></span><span>@m.Confidence%</span></div>}</td><td class="@c">@(m.Personal ? Ui.Badge("neutral", "Protegida") : m.Status == MappingStatus.Rejected ? Ui.Badge("neutral", "Excluida") : m.Status == MappingStatus.Unmapped ? Ui.Badge("neutral", "Propia") : Ui.Mapping(m.Status))</td></tr>
+    <td class="@c">@if (m.Concept is not null && m.Confidence > 0) {<div class="fila junta"><span class="barra mini-barra"><i style="width: @m.Confidence%"></i></span><span>@m.Confidence%</span></div>}</td><td class="@c">@(m.Status == MappingStatus.Rejected ? Ui.Badge("neutral", "Excluida") : m.Status == MappingStatus.Unmapped ? Ui.Badge("neutral", "Propia") : Ui.Mapping(m.Status))</td></tr>
 }
 @if (Model.Rows.Count > 300) { <tr><td colspan="5" class="muted">Se muestran 300 de @Model.Rows.Count. Use el buscador.</td></tr> }
 @if (Model.Rows.Count == 0) { <tr><td colspan="5" class="muted">Ninguna variable coincide con el filtro.</td></tr> }
 </tbody></table></div></div>
-@if (sel is { Personal: true })
-{
-<div class="c1"><section class="card pila3"><div class="pila gap4"><span class="mono">@sel.Name</span><h2>@sel.Label</h2></div><div class="aviso info">Parece identificar personas. Sus valores solo existen en el archivo original: no se copian al cálculo ni a las salidas.</div></section></div>
-}
-else if (sel is not null)
+@if (sel is not null)
 {
 <div class="c1"><form class="card pila3" method="post" action="@root/mapeo-real" asp-antiforgery="true" hx-boost="true">
   <input type="hidden" name="variable" value="@sel.Name"><input type="hidden" name="estado" value="@Model.Status"><input type="hidden" name="buscar" value="@Model.Search">
   <div class="pila gap4"><span class="mono">@sel.Name</span><h2>@sel.Label</h2><p class="muted">@(sel.Status != MappingStatus.Suggested ? "" : $"Sugerida por su nombre, su etiqueta y sus valores: {sel.Confidence}%.")@(sel.Empty ? " No tiene respuestas." : "")</p></div>
+  @if (sel.Personal) { <div class="aviso info"><span>Parece un dato personal. Se usa como cualquier otra variable; en <a href="@root/autorizacion">Autorización de datos</a> se elige si se oculta en quienes no autorizan.</span></div> }
   <div class="campo"><label for="concepto">Concepto</label><select id="concepto" name="concepto" class="inp"><option value="">Variable propia del estudio</option>@foreach (var (key, name) in Model.State.Concepts) {<option value="@key" selected="@(key == sel.Concept && sel.Status != MappingStatus.Unmapped)">@name</option>}</select></div>
   <div class="campo"><label for="nombre">Nombre en pantallas y salidas</label><input id="nombre" name="nombre" class="inp" maxlength="80" value="@sel.Alias"></div>
   <details open="@(sel.Concept is "cex.satisfaction_overall" or "cex.nps" or "cex.ces" or "cex.attribute")"><summary>Escala y cortes, solo para notas</summary><div class="pila3" style="padding-top: 12px">

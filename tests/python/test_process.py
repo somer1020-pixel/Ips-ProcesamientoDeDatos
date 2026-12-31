@@ -121,13 +121,13 @@ def test_excel_con_indice_y_enlaces(api, key):  # noqa: F811
     assert "Analista Responsable : Persona" in values
 
 
-def test_abiertas_codificadas_sin_datos_de_contacto(api, tmp_path):  # noqa: F811
+def test_abiertas_codificadas(api, tmp_path):  # noqa: F811
     change(tmp_path / "uno.ddf", "UPDATE L1 SET [P9:X] = 'Llámenme al +56 9 1234 5678' WHERE [:P0] = 1")
     key = study(api, load(api, tmp_path, "uno").json())
     book = openpyxl.load_workbook(io.BytesIO(run(api, key, [dict(name="T", tables=[dict(question="P9_COD")])], "/process/coded", themes={"P9_COD": {"Es caro": "200.MAL"}}).content))
     sheet = [[c.value for c in r] for r in book["P9"]]
     assert sheet[0] == ["Encuesta", "Ola", "P1", "Respuesta", "Código 1", "Código 2", "Tema 1", "Tema 2"] and len(sheet) == 226
-    assert "1234" not in str(sheet[1][3]) and sheet[3][4:] == ["Es caro", None, "200.MAL", None]
+    assert sheet[1][3] == "Llámenme al +56 9 1234 5678" and sheet[3][4:] == ["Es caro", None, "200.MAL", None]
 
 
 def test_grilla_numerada_dentro_de_cada_entrevista(api, tmp_path):  # noqa: F811

@@ -22,6 +22,7 @@ from ..core.states import NO_ANSWER, NOT_APPLICABLE, NOT_ASKED
 from ..core.study import Dataset
 from ..core.waves import period_title, resolve_period
 from ..readers.spss import study as real
+from ..readers.spss.consent import HIDDEN
 from ..readers.spss.reader import hide_contacts
 from ..techniques.tables import box_label
 from . import spss
@@ -106,21 +107,39 @@ def _rows(q: service.Query) -> pl.DataFrame:
     return service.period_rows(q, waves, q.wave)
 
 
+def _hidden(ds: Dataset) -> list[str]:
+    consent = None if ds.synthetic else real.consent(ds.key)
+    return consent.hide if consent else []
+
+
+def _client_columns(q: service.Query) -> tuple[pl.DataFrame, list[tuple[str, str, list[Any]]]]:
+    """Nombre, etiqueta y valores. En un estudio real, todas las variables no excluidas con sus etiquetas de respuesta."""
+    ds, df = service.dataset(q.study), _rows(q)
+    texts = {NO_ANSWER: "No sabe o no responde", NOT_APPLICABLE: "No aplica", NOT_ASKED: "No se preguntó"}
+    if ds.synthetic:
+        middle = [(v.name, v.label, [texts.get(x, x) if isinstance(x, int) else x for x in df[v.column].to_list()]) for v in ds.variables]
+    else:
+        hide, denied, middle = set(_hidden(ds)), df["denied"].to_list(), []
+        for c in spss.stack([real.processed(q.study, w) for w in df["wave"].unique(maintain_order=True)]):
+            values = [v.strftime("%d-%m-%Y") if hasattr(v, "strftime") else c.labels.get(v, v) for v in c.values.to_list()]
+            middle.append((c.name, c.label, [HIDDEN if no else v for v, no in zip(values, denied, strict=True)] if c.name in hide else values))
+    return df, [("ID", "Identificador", df["id"].to_list()), ("OLA", "Ola", df["wave"].to_list()), *middle, ("PESO", "Peso usado", df["weight"].to_list())]
+
+
 def excel_client(q: service.Query) -> bytes:
-    """Una fila por encuestado, sin datos personales. Requiere permiso por publicación."""
-    ds = service.dataset(q.study)
-    df = _rows(q)
-    variables = [v for v in ds.variables if ds.synthetic or v.kind != "text"]
+    """Una fila por encuestado. Quien no autoriza compartir sus datos lleva ocultas las variables elegidas. Requiere permiso por publicación."""
+    df, columns = _client_columns(q)
     buffer = io.BytesIO()
     book = xlsxwriter.Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
     head = book.add_format({"bold": True, "bg_color": NAVY, "font_color": "white", "text_wrap": True})
     sheet, words = book.add_worksheet("Base"), book.add_worksheet("Diccionario")
-    texts = {NO_ANSWER: "No sabe o no responde", NOT_APPLICABLE: "No aplica", NOT_ASKED: "No se preguntó"}
-    columns = [("ID", "Identificador", "id"), ("OLA", "Ola", "wave"), *[(v.name, v.label, v.column) for v in variables], ("PESO", "Peso usado", "weight")]
-    for c, (name, label, col) in enumerate(columns):
+    for c, (name, label, values) in enumerate(columns):
         sheet.write(0, c, f"{label} ({name})", head)
-        for r, value in enumerate(df[col].to_list()):
-            sheet.write(r + 1, c, texts.get(value, value) if isinstance(value, int) else value)
+        for r, value in enumerate(values):
+            if isinstance(value, str):
+                sheet.write_string(r + 1, c, value)
+            elif value is not None:
+                sheet.write_number(r + 1, c, value)
         words.write_row(c + 1, 0, [name, label])
     sheet.set_column(0, len(columns) - 1, 18)
     sheet.freeze_panes(1, 1)
@@ -138,7 +157,7 @@ def spss_base(q: service.Query) -> bytes:
     columns = _spss_synthetic(ds, df) if ds.synthetic else spss.stack([real.processed(q.study, w) for w in df["wave"].unique(maintain_order=True)])
     if not columns or any(len(c.values) != df.height for c in columns):
         raise ValueError("La base de la ola no coincide con los casos calculados. Vuelva a generar el entregable.")
-    return spss.write([*columns, *spss.derived(ds, df)], f"Base procesada, {period_title(q.wave, q.period)}")
+    return spss.write([*columns, *spss.derived(ds, df, _hidden(ds))], f"Base procesada, {period_title(q.wave, q.period)}")
 
 
 def _spss_synthetic(ds: Dataset, df: pl.DataFrame) -> list[spss.Column]:

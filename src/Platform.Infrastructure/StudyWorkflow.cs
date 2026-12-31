@@ -35,13 +35,13 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
 
     private static StudyDefinition Definition(StudyState s) => new(
         [.. s.Files.Select(f => new DefinitionWave(f.Wave, f.FileId, f.KeepFirst, f.Select, s.Removed(f.FileId)))],
-        [.. s.Mapping.Where(m => !m.Personal && !m.Empty && m.Status is MappingStatus.Approved or MappingStatus.Unmapped && !m.Personal).Select(m =>
+        [.. s.Mapping.Where(m => m.Status == MappingStatus.Unmapped || m.Status == MappingStatus.Approved && !m.Empty).Select(m =>
         {
             var scale = ParseRange(m.Scale, $"{m.Name}, escala");
             return new DefinitionVariable(m.Name, m.Alias, m.Status == MappingStatus.Approved ? m.Concept : null, scale?[0], scale?[1], m.Direction == MappingItem.Reversed,
                 ParseRange(m.Top, $"{m.Name}, notas favorables"), ParseRange(m.Bottom, $"{m.Name}, notas desfavorables"), ParseCodes(m));
         })],
-        s.AppliedChanges);
+        s.AppliedChanges, s.ConsentFor(file: false));
 
     /// <summary>Aplica un cambio sobre una copia, lo valida en el motor y lo guarda. Un estudio cambia de a una persona por vez.</summary>
     public async Task Change(Study study, Action<StudyState> edit, CancellationToken ct = default)
@@ -339,7 +339,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
                     old = old with { Scale = $"{v.Low} a {v.High}", Special = string.Join(", ", v.Suspects), Battery = v.Battery, Concept = again, Confidence = again is null ? 0 : v.Confidence, Status = again is null ? MappingStatus.Unmapped : MappingStatus.Suggested, Alias = v.Alias };
                     s.Mapping[s.Mapping.FindIndex(m => m.Name == v.Name)] = old;
                 }
-                s.Mapping[s.Mapping.IndexOf(old)] = old with { Label = v.Label, Options = options, Personal = v.Personal || old.Personal, Empty = v.Empty && old.Empty };
+                s.Mapping[s.Mapping.IndexOf(old)] = old with { Label = v.Label, Options = options, Personal = v.Personal, Empty = v.Empty && old.Empty };
                 continue;
             }
             var concept = v.Concept is not null && !used.Contains(v.Concept) ? v.Concept : null;
@@ -356,7 +356,7 @@ public sealed partial class StudyWorkflow(PlatformStore store, EngineClient engi
         s.AppliedChanges = [.. s.AppliedChanges.Where(c => c.Wave != wave)];
         foreach (var code in s.Weights.Keys.Where(k => s.Files.All(f => !Period.Contains(k, f.Wave))).ToList()) s.Weights.Remove(code);
         s.Coding.Remove(wave);
-        if (s.Files.Count == 0) (s.Mapping, s.Problems, s.ChangeKeys, s.ChangesApplied, s.Plan, s.PlanEdited) = ([], [], [], true, new([], []), false);
+        if (s.Files.Count == 0) (s.Mapping, s.Problems, s.ChangeKeys, s.ChangesApplied, s.Plan, s.PlanEdited, s.Consent) = ([], [], [], true, new([], []), false, null);
     }, ct);
 
     /// <summary>Convierte las resoluciones en transformaciones de la ola nueva.</summary>

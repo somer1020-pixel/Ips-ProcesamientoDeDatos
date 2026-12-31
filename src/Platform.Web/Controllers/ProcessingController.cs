@@ -302,7 +302,7 @@ public sealed class ProcessingController(PlatformStore store, EngineClient engin
     public async Task<IActionResult> DecideReal(string variable, string decision, string? concepto, string? nombre, string? escala, string? favorables, string? desfavorables, string? especiales, bool invertida,
         string? estado, string? buscar, CancellationToken ct)
     {
-        var target = State.Mapping.FirstOrDefault(m => m.Name == variable && !m.Personal) ?? throw new ResourceNotFoundException();
+        var target = State.Mapping.FirstOrDefault(m => m.Name == variable) ?? throw new ResourceNotFoundException();
         var concept = string.IsNullOrEmpty(concepto) ? null : concepto;
         if (concept is not null && !State.Concepts.ContainsKey(concept)) throw new ResourceNotFoundException();
         static string Clean(string? x, int max) => (x ?? "").Trim() is var t && t.Length > max ? t[..max] : t;

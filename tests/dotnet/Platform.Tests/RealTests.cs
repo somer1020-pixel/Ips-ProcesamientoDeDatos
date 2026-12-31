@@ -339,9 +339,9 @@ public sealed partial class RealTests : IAsyncLifetime
         Assert.Equal([295, 305], Cases());
         Assert.Equal(["202609", "202610"], Study().Waves.Select(w => w.Wave));
 
-        // Un mes mal escrito o un dato personal no cambian nada.
+        // Un mes mal escrito o un valor sin mes no cambian nada.
         await Apply("variable", "OLA", false, ("Medición Octubre 2026", "octubre"));
-        await Apply("variable", "FONO", false, ("912345000", "2026-10"));
+        await Apply("variable", "FONO", false, ("no existe", "2026-10"));
         Assert.Equal([295, 305], Cases());
 
         // Eliminar exige justificación, queda registrado y se puede restaurar.
@@ -369,18 +369,42 @@ public sealed partial class RealTests : IAsyncLifetime
         Assert.Equal([295, 304], Cases());
         Assert.Contains("Restaurado", await admin.Html(records));
 
-        // La base se puede mirar: la ola sin los eliminados y el archivo completo, nunca los datos personales.
+        // La base se puede mirar: la ola sin los eliminados y el archivo completo, y ninguna variable está protegida.
         var data = $"/estudios/{id}/base";
         Assert.Contains("304 registros", await admin.Html($"{data}?fuente=ola-202610"));
         var whole = await admin.Html($"{data}?fuente=archivo-{file}&registro=10001");
         Assert.Contains("900 registros", whole);
         Assert.Contains("10001", whole);
         var listed = await admin.Html($"{data}?fuente=archivo-{file}&vista=variables&variable=P2");
-        Assert.Contains("Dato personal, no se muestra", listed);
+        Assert.DoesNotContain("volver a leer", listed);
         Assert.Contains("vista=registros&buscar=&variable=P2&valor=6", listed);
-        foreach (var url in new[] { "&vista=variables&variable=FONO", "&variable=FONO", "&buscar=FONO", "&vista=variables&variable=COMENT", "&variable=COMENT" })
-            Assert.DoesNotMatch(@"\b9\d{8}\b", await admin.Html($"{data}?fuente=archivo-{file}{url}"));
+        foreach (var url in new[] { "&vista=variables&variable=FONO", "&variable=FONO", "&buscar=FONO" })
+            Assert.Matches(@"\b9\d{8}\b", await admin.Html($"{data}?fuente=archivo-{file}{url}"));
         Assert.Equal(HttpStatusCode.NotFound, await admin.Status($"{data}?fuente=archivo-otro"));
+
+        // La autorización: una respuesta decide en qué registros se ocultan las variables elegidas.
+        var consent = $"/estudios/{id}/olas/2026-10/autorizacion";
+        var offered = await admin.Html(consent);
+        Assert.Matches("value=\"AUTORIZA\" selected", offered);  // se propone sola
+        Assert.Matches("name=\"ocultar\" value=\"FONO\" checked", offered);
+        Assert.Null(store.State(Study()).Consent);
+        Assert.Contains("al menos una respuesta", await Send(admin, consent, consent, new() { ["variable"] = "AUTORIZA", ["ocultar"] = "FONO" }));
+        Assert.Contains("al menos una variable", await Send(admin, consent, consent, new() { ["variable"] = "AUTORIZA", ["valores"] = "2" }));
+        Assert.Contains("al menos una variable", await Send(admin, consent, consent, new() { ["variable"] = "AUTORIZA", ["valores"] = "2", ["ocultar"] = "FOLIO" }));
+        Assert.Null(store.State(Study()).Consent);
+        var free = Study().DatasetKey;
+        Assert.Contains("Regla vigente", await Send(admin, consent, consent, new() { ["variable"] = "AUTORIZA", ["valores"] = "2", ["ocultar"] = "FONO" }));
+        Assert.Equal(("AUTORIZA", "2", "FONO"), (store.State(Study()).Consent!.Variable, store.State(Study()).Consent!.Values.Single(), store.State(Study()).Consent!.Hide.Single()));
+        Assert.NotEqual(free, Study().DatasetKey);  // los entregables anteriores quedan vencidos
+        Assert.Contains(store.Audit(20), a => a.Action.Contains("según AUTORIZA se ocultan 1 variables: FONO"));
+        Assert.DoesNotMatch(@"<td>\s*9\d{8}\b", await admin.Html($"{data}?fuente=archivo-{file}&buscar=FONO&variable=FONO&valor=No autoriza"));
+        Assert.Contains("90 encontrados", await admin.Html($"{data}?fuente=archivo-{file}&variable=FONO&valor=No autoriza"));
+        Assert.Contains("810 encontrados", await admin.Html($"{data}?fuente=archivo-{file}&variable=AUTORIZA&valor=1"));
+        Assert.Matches(@"<td>\s*9\d{8}\b", await admin.Html($"{data}?fuente=archivo-{file}&buscar=FONO&variable=AUTORIZA&valor=1"));
+        Assert.Equal(HttpStatusCode.NotFound, await admin.Status("/estudios/otro/olas/2026-10/autorizacion"));
+        await Send(admin, consent, consent + "/quitar", []);
+        Assert.Null(store.State(Study()).Consent);
+        Assert.Equal(free, Study().DatasetKey);
 
         // Releer conserva la separación, los eliminados y guarda una sola copia nueva.
         await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Files = [.. x.Files.Select(f => f with { Reader = 0 })], ct);
@@ -423,7 +447,7 @@ public sealed partial class RealTests : IAsyncLifetime
             Assert.Contains("300 casos", await Upload(admin, id, "2026-10", Path.Combine(files, "ola-2026-10.sav")));
             Assert.Contains("huella es idéntica", await Upload(admin, id, "2026-09", Path.Combine(files, "ola-2026-10.sav")));
             var mapping = await admin.Html($"/estudios/{id}{wave1}/mapeo");
-            Assert.Contains("Protegida", mapping);
+            Assert.DoesNotContain("Protegida", mapping);
             Assert.DoesNotContain("912345", mapping);
 
             await Send(admin, $"/estudios/{id}{wave1}/mapeo", $"/estudios/{id}{wave1}/mapeo/aprobar-sugeridas", []);
@@ -543,7 +567,7 @@ public sealed partial class RealTests : IAsyncLifetime
         }
         // La auditoría no se puede modificar ni desde fuera de la aplicación.
         await Assert.ThrowsAsync<SqlException>(() => Execute(Connection, "DELETE FROM AuditEvent"));
-        // Los datos personales solo existen en el archivo original.
+        // Los valores de las encuestas no quedan en los archivos de estructura.
         Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(_root, "studies"), "*.json", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("Persona inventada"));
     }
 

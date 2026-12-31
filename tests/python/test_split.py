@@ -100,7 +100,7 @@ def test_registros_eliminados(api):
     empty = find(variable="P2", value="(vacío)", every=True, limit=0)
     assert (empty["total"], len(empty["every"]), empty["rows"]) == (30, 30, [])
     assert {v["value"]: v["cases"] for v in empty["values"]} == {"10": 120, "8": 90, "6": 60, "(vacío)": 30}
-    assert "dato personal" in api.post(f"{URL}/records", json=dict(variable="FONO")).text
+    assert find(variable="FONO", value="912345000", limit=1)["total"] == 1  # ninguna variable está protegida
 
     # Sin los 60 detractores de octubre: NPS 100*120/210. Las otras olas no cambian.
     drop = find(variable="P2", value="6", every=True, limit=0)["every"]
@@ -120,7 +120,7 @@ def test_dos_valores_en_una_ola_y_errores_claros(api):
     both = dict(variable="OLA", date=False, values=["Medición AGOSTO 2026", "Medición septiembre 2026"])
     assert [w["cases"] for w in save(api, [("202609", both)]).json()["waves"]] == [599]
     assert "sin casos" in save(api, [("202609", dict(variable="OLA", date=False, values=["Otra"]))]).text
-    assert "dato personal" in save(api, [("202609", dict(variable="FONO", date=False, values=["1"]))]).text
+    assert "sin casos" in save(api, [("202609", dict(variable="FONO", date=False, values=["1"]))]).text
     assert api.post(f"{URL}/split", json=dict(variable="NOMBRE_CLIENTE")).status_code == 422
     assert "fechas" in save(api, [("202609", dict(variable="OLA", date=True, values=["2026-09"]))]).text
 
@@ -151,7 +151,7 @@ def test_variables_y_valores_de_la_base(api):
     whole = api.post(f"{URL}/variables", json={}).json()
     found = {v["name"]: v for v in whole["variables"]}
     assert whole["cases"] == 900 and found["OLA"]["answered"] == 899 and found["OLA"]["distinct"] == 3
-    assert found["FONO"]["personal"] and found["FONO"]["answered"] == 0
+    assert not found["FONO"]["personal"] and found["FONO"]["answered"] == 900
     wave = api.post(f"{URL}/variables", json=dict(select=dict(variable="OLA", values=["Medición AGOSTO 2026"]), drop=[0])).json()
     assert wave["cases"] == 298 and next(v for v in wave["variables"] if v["name"] == "P1")["answered"] == 0
     # Una nota tiene promedio; un código de categoría, no.
@@ -159,8 +159,3 @@ def test_variables_y_valores_de_la_base(api):
     assert found["D2"]["mean"] is None
     label, code = (api.post(f"{URL}/records", json=dict(columns=["D2"], limit=1, codes=c)).json()["rows"][0]["cells"][0] for c in (False, True))
     assert (label, code) == ("Norte", "1")
-    # Un teléfono escrito en un comentario no sale ni como valor, y el valor tapado sirve para filtrar.
-    values = api.post(f"{URL}/records", json=dict(variable="COMENT")).json()["values"]
-    hidden = next(v for v in values if "[dato personal]" in v["value"])
-    assert not any(ch.isdigit() for v in values for ch in v["value"])
-    assert api.post(f"{URL}/records", json=dict(variable="COMENT", value=hidden["value"], limit=0)).json()["total"] == hidden["cases"]

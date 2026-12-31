@@ -71,7 +71,7 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Un solo candidato por concepto; las baterías de notas se proponen como atributos."""
     found: dict[str, tuple[str, int, str]] = {}
     taken: set[str] = set()
-    usable = [v for v in variables if not v["personal"] and not v["empty"] and not v.get("part")]
+    usable = [v for v in variables if not v["personal"] and not v.get("contact") and not v["empty"] and not v.get("part")]
     for concept, pattern, kind in [("core.id", _ID, "any"), ("core.date", re.compile(r"\b(fecha|date|datacollection)\b"), "any"), *_RULES]:
         best: tuple[int, dict[str, Any]] | None = None
         for v in usable:
@@ -105,5 +105,5 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
         concept, confidence, alias = found.get(v["name"], (None, 0, v["label"]))
         low, high = (0, 10) if concept == "cex.nps" and v["high"] == 10 else (v["low"], v["high"])
         out.append(dict(name=v["name"], label=v["label"], alias=alias, concept=concept, confidence=confidence, low=low, high=high,
-                        kind=v["kind"], options=v["options"], suspects=v.get("suspects", []), personal=v["personal"], empty=v["empty"], battery=v.get("battery") or battery(v["name"]) or ""))
+                        kind=v["kind"], options=v["options"], suspects=v.get("suspects", []), personal=v["personal"] or bool(v.get("contact")), empty=v["empty"], battery=v.get("battery") or battery(v["name"]) or ""))
     return out

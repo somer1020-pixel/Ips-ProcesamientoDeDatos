@@ -546,8 +546,7 @@ class _Reader:
             title = (item or label).removesuffix(f": {choice}")
             self.sets.setdefault(whole, dict(name=whole, label=title, counted="1", members=[]))["members"].append([name, choice])
         self.variables.append(info)
-        if column is not None:
-            self.columns.append(column)
+        self.columns.append(column)
 
     def notes(self) -> list[list[str]]:
         def listing(names: list[str]) -> str:

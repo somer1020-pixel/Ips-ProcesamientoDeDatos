@@ -1,4 +1,4 @@
-"""Lee .sav y .zsav. Guarda los casos en Parquet y la estructura en JSON. Los datos personales no se copian."""
+"""Lee .sav y .zsav. Guarda los casos en Parquet y la estructura en JSON. Lo que parece un dato personal se señala para la regla de autorización."""
 
 import json
 import re
@@ -71,8 +71,8 @@ def is_personal(name: str, label: str, column: pl.Series, labeled: bool) -> bool
 
 
 def describe(name: str, label: str, column: pl.Series, labels: dict[Any, str], ranges: Sequence[tuple] = (), states: dict[Any, str] | None = None,
-             battery: str | None = None) -> tuple[dict[str, Any], pl.Series | None]:
-    """Estructura de una variable y su columna limpia. `states`: valores que el origen ya declara como «no responde» o «no aplica». Sin columna si es un dato personal."""
+             battery: str | None = None) -> tuple[dict[str, Any], pl.Series]:
+    """Estructura de una variable y su columna limpia. `states`: valores que el origen ya declara como «no responde» o «no aplica»."""
     temporal = column.dtype.is_temporal()
     info: dict[str, Any] = dict(name=name, label=label, personal=False, kind="text", low=None, high=None, options=[], missing=[], empty=False)
     if battery:
@@ -87,8 +87,7 @@ def describe(name: str, label: str, column: pl.Series, labels: dict[Any, str], r
         info["kind"] = "num"
     info["empty"] = column.null_count() == len(column)
     if not temporal and is_personal(name, label, column, bool(labels)):
-        info["personal"] = True
-        return info, None
+        info["contact"] = True  # solo un aviso: no la protege
     values = [v for v in column.unique().drop_nulls().to_list()] if not temporal else []
 
     def missing_state(v: Any) -> str | None:
@@ -150,8 +149,7 @@ def read(original: Path, folder: Path) -> dict[str, Any]:
         ranges = [(r["lo"], r["hi"]) for r in (meta.missing_ranges or {}).get(name, [])]
         info, column = describe(name, (meta.column_names_to_labels.get(name) or name).strip(), df[name], labels, ranges)
         variables.append(info)
-        if column is not None:
-            columns.append(column)
+        columns.append(column)
     known = {v["name"]: v for v in variables}
     sets = []
     for name, s in (meta.mr_sets or {}).items():

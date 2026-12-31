@@ -104,7 +104,7 @@ def _dates(column: pl.Series) -> pl.Series | None:
 
 def keys(df: pl.DataFrame, variable: str, date: bool) -> pl.Series:
     if variable not in df.columns:
-        raise ValueError(f"El archivo no tiene la variable {variable}, o es un dato personal.")
+        raise ValueError(f"El archivo no tiene la variable {variable}.")
     if not date:
         return _codes(df[variable])
     found = _dates(df[variable])
@@ -180,7 +180,7 @@ def preview(df: pl.DataFrame, meta: list[dict[str, Any]], q: PreviewRequest) -> 
     variable, date = q.variable, q.date
     offered = by_date if date else by_value
     if variable is not None and variable not in {v["name"] for v in offered}:
-        raise ValueError(f"{variable} no sirve para separar: es un dato personal, está vacía o tiene demasiados valores distintos.")
+        raise ValueError(f"{variable} no sirve para separar: está vacía o tiene demasiados valores distintos.")
     if variable is None and offered:
         variable = offered[0]["name"]
     out: dict[str, Any] = dict(cases=df.height, by_value=by_value, by_date=by_date, variable=variable, date=date, groups=[], without=0)

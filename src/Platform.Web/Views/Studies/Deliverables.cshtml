@@ -52,7 +52,7 @@ else
 }
 <p class="cap">Los valores se leen de cada archivo ya generado. Si uno difiere, la publicación se bloquea.</p></section>
 <section class="card pila3"><h2>Base procesada en SPSS</h2>
-<p>Trae las encuestas de @(info.Kind == "wave" ? "la ola" : "todas las olas del periodo") que entran al cálculo, sin las eliminadas, y las variables que no se excluyeron en Mapeo. Los datos personales detectados quedan fuera.</p>
+<p>Trae las encuestas de @(info.Kind == "wave" ? "la ola" : "todas las olas del periodo") que entran al cálculo, sin las eliminadas, y las variables que no se excluyeron en Mapeo.</p>
 <p class="muted">Al final agrega la ola, el peso (PESO) y los grupos de NPS y satisfacción. SPSS no activa el peso solo: use Datos, Ponderar casos, y elija PESO.</p></section>
 @if (s.Processes.Count > 0)
 {
@@ -61,8 +61,10 @@ else
 <p class="muted">Se calculan al descargarlos. Muestran todas las bases, también las menores a la mínima, por eso no salen del equipo. Se configuran en <a href="/estudios/@study.Id/procesos">Procesos</a>.</p></section>
 }
 <section class="card pila3"><h2>Base cliente en Excel</h2>
-@if (s.Real) { var personal = s.Mapping.Where(m => m.Personal).Select(m => m.Name).ToList();
-<p>@(personal.Count == 0 ? "No se detectaron variables con datos personales. Revise el mapeo antes de publicar." : $"{string.Join(", ", personal)} {(personal.Count == 1 ? "queda" : "quedan")} siempre fuera.") Los comentarios abiertos tampoco se incluyen.</p> }
+@if (s.Real) {
+<p>Trae todas las variables que no se excluyeron en Mapeo, con sus etiquetas y también los comentarios.</p>
+@if (s.Consent is { } rule) { <p>En quienes no autorizan según <span class="mono">@rule.Variable</span>, @(rule.Hide.Count == 1 ? "se oculta" : "se ocultan") @string.Join(", ", rule.Hide.Take(8))@(rule.Hide.Count > 8 ? $" y {rule.Hide.Count - 8} más" : "").</p> }
+else if (s.Mapping.Where(m => m.Personal && m.Status != MappingStatus.Rejected).Select(m => m.Name).ToList() is { Count: > 0 } contact) { <div class="aviso warning"><strong>No hay una regla de autorización</strong><span>@string.Join(", ", contact.Take(8))@(contact.Count > 8 ? $" y {contact.Count - 8} más" : "") @(contact.Count == 1 ? "sale" : "salen") de todos los registros, también de quienes no autorizaron.</span><a href="/estudios/@study.Id/olas/@Format.Wave(Shell.Wave!)/autorizacion">Definir la regla</a></div> } }
 else { <p>NOMBRE, TELEFONO y EMAIL quedan siempre fuera.</p> }
 <p class="muted">Cada encabezado lleva el código de la pregunta. Incluye la hoja Diccionario. Tiene una fila por encuesta, por eso la supresión por base mínima no se aplica: requiere permiso explícito en cada publicación.</p></section>
 </div>

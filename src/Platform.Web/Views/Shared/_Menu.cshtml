@@ -18,6 +18,7 @@
     Item("carga", "Carga y validación", WavePath(any, "carga"));
     if (Shell.Real) { Item("base", "Base de datos", $"/estudios/{any.Id}/base?fuente=ola-{(any == Shell.Study && Shell.Wave is not null ? Shell.Wave : any.LastWave)}"); Item("registros", "Eliminar registros", WavePath(any, "registros")); }
     Item("mapeo", "Mapeo de variables", WavePath(any, "mapeo"), Shell.PendingMappings, "por aprobar");
+    if (Shell.Real) { Item("autorizacion", "Autorización de datos", WavePath(any, "autorizacion")); }
     Item("cambios", "Cambios entre olas", WavePath(bht ?? any, "cambios"), Shell.PendingChanges, "sin resolver");
     Item("ponderacion", "Ponderación", WavePath(any, "ponderacion"));
     if (cex is not null) { Item("abiertas", "Preguntas abiertas", WavePath(cex, "abiertas/P14")); }

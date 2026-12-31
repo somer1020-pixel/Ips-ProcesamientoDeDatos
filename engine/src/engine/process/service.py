@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from .. import service
 from ..core.waves import period_title
 from ..readers.spss import study as real
+from ..readers.spss.consent import HIDDEN
 from . import excel, questions, request, tables
 from .questions import Question
 
@@ -60,10 +61,10 @@ def _catalog(study: str) -> list[Question]:
 def _data(q: service.Query, wanted: list[Question], texts: list[str] = ()) -> pl.DataFrame:  # type: ignore[assignment]
     """Encuestas del periodo con su peso y las preguntas pedidas, al lado."""
     _, current, *_ = service._periods(q)
-    rows = service.period_rows(q, current, q.wave).select("id", "wave", "weight")
+    rows = service.period_rows(q, current, q.wave).select("id", "wave", "weight", "denied")
     parts = []
     for wave in current:
-        own = rows.filter(pl.col("wave") == wave).rename({c: f"@{c}" for c in ("id", "wave", "weight")})
+        own = rows.filter(pl.col("wave") == wave).rename({c: f"@{c}" for c in ("id", "wave", "weight", "denied")})
         parts.append(pl.concat([own, questions.answers(q.study, wave, wanted, texts)], how="horizontal"))
     return pl.concat(parts).rename({"@weight": "weight"})
 
@@ -108,16 +109,20 @@ def coded(req: ProcessRequest) -> bytes:
         raise ValueError("Ningún proceso usa una pregunta abierta codificada. El nombre de la codificada debe ser el de la abierta más «_COD», por ejemplo «P9» y «P9_COD».")
     note = next((q for q in everything if q.overall), None)
     df = _data(req, [*(q for q, _ in pairs), *([note] if note else [])], [t for _, t in pairs])
+    rule = real.consent(req.study)
+    hide = set(rule.hide) if rule else set()
     sheets = []
     for q, text in pairs:
+        codes_hidden = any(h.startswith(q.id) for h in hide)
         rows = df.filter(pl.col(q.id).is_not_null() | pl.col(text).is_not_null())
         most = max([len(x) for x in rows[q.id].to_list() if x is not None], default=0)
         themes = req.themes.get(q.id, {})
         body = []
         for r in rows.iter_rows(named=True):
-            codes = r[q.id] or []
+            no = r["@denied"]
+            codes = [] if no and codes_hidden else r[q.id] or []
             pad = [None] * (most - len(codes))
-            body.append([r["@id"], f"{r['@wave'][:4]}-{r['@wave'][4:]}", *([r[note.id]] if note else []), r[text], *codes, *pad, *([themes.get(c) for c in codes] + pad if themes else [])])
+            body.append([r["@id"], f"{r['@wave'][:4]}-{r['@wave'][4:]}", *([HIDDEN if no and note.id in hide else r[note.id]] if note else []), HIDDEN if no and text in hide else r[text], *codes, *pad, *([themes.get(c) for c in codes] + pad if themes else [])])
         head = ["Encuesta", "Ola", *([note.id] if note else []), "Respuesta", *(f"Código {i + 1}" for i in range(most)), *(f"Tema {i + 1}" for i in range(most) if themes)]
         sheets.append((text, head, body))
     return excel.write_coded(sheets)

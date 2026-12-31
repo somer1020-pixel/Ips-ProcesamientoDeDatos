@@ -44,7 +44,7 @@ public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
     public int Duplicates { get; init; }
 
     /// <summary>Igual que READER en el motor. Una ola leída con uno anterior se puede volver a leer sin subir el archivo.</summary>
-    public const int CurrentReader = 3;
+    public const int CurrentReader = 4;
     public int Reader { get; init; }
     /// <summary>Si el archivo acumula varias olas, qué casos son de esta. Sin valor, usa el archivo completo.</summary>
     public WaveSelection? Select { get; init; }
@@ -59,6 +59,9 @@ public sealed record Removal(string Id, string FileId, string Wave, List<int> Ro
     [JsonIgnore] public bool Active => RestoredAt is null;
 }
 
+/// <summary>Quién no autoriza compartir sus datos y qué se oculta en esos registros. Lo decide el analista de procesamiento.</summary>
+public sealed record ConsentRule(string Variable, List<string> Values, List<string> Hide, string User, DateTimeOffset At);
+
 public sealed record ResolutionChoice(Resolution Value, string User);
 
 /// <summary>Decisiones del equipo sobre un estudio. Se guarda completo en SQL Server.</summary>
@@ -70,6 +73,10 @@ public sealed class StudyState
     public List<WaveFile> Files { get; set; } = [];
     public List<DefinitionChange> AppliedChanges { get; set; } = [];
     public List<Removal> Removals { get; set; } = [];
+    public ConsentRule? Consent { get; set; }
+    /// <summary>La regla para el motor. Con el archivo directo hacen falta también los nombres que cambiaron entre olas.</summary>
+    public ConsentQuery? ConsentFor(bool file) => Consent is not { } c ? null : new(c.Variable, c.Values, c.Hide,
+        !file ? [] : AppliedChanges.Where(x => x is { Kind: "renamed", Resolution: "Equivalent", Names.Count: 2 }).DistinctBy(x => x.Names[0]).ToDictionary(x => x.Names[0], x => x.Names[1]));
     /// <summary>Archivos leídos que todavía no aportan ninguna ola: falta elegir cuál se procesa.</summary>
     public List<WaveFile> Waiting { get; set; } = [];
     /// <summary>Un archivo del estudio, procesado o en espera.</summary>

@@ -430,6 +430,7 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 | 2.1.0 | 27-12-2026 | Estudios, nueva ola, Carga | Casos reales de CEX desde MDD + DDF. Desviaciones: ver la lista siguiente | `engine/readers/dimensions`, `StudyWorkflow.cs`, `ProcessingController.cs` |
 | 2.2.0 | 27-12-2026 | Entregables | Base procesada en SPSS. Desviaciones: ver la lista siguiente | `engine/exporters/spss.py`, `Deliverables.cshtml`, `DeliverablesController.cs` |
 | 2.3.0 | 31-12-2026 | Procesos (nueva), Entregables | Tablas con la forma de la ficha comercial. Desviaciones: ver la lista siguiente | `engine/process`, `ProcessesController.cs`, `Processes.cshtml`, `Process.cshtml` |
+| 2.4.0 | 31-12-2026 | Autorización de datos (nueva), Mapeo, Base de datos, Entregables | Las variables ya no se protegen solas: se ocultan las elegidas en quienes no autorizan. Desviaciones: ver la lista siguiente | `readers/spss/consent.py`, `ConsentController.cs`, `Consent.cshtml` |
 | 3.0.0 | 28-12-2026 | Ponderación, Tablas, Drivers, dashboards, Entregables y portal | Trimestre fijo, periodos móviles y YTD como una sola base, con peso, entregables y publicación propios | `core/waves.py`, `service.py`, `Period.cs`, `_PeriodFilters.cshtml`, `_PeriodNote.cshtml` |
 
 #### Reglas de la versión 3.0.0
@@ -440,6 +441,17 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 - La ponderación de un periodo tiene su propia versión y no vence lo aprobado de sus olas.
 - El plan de tablas permite elegir la ola de referencia; en un periodo, la referencia es siempre la anterior.
 
+#### Desviaciones de la versión 2.4.0
+
+- Reemplaza la regla de excluir siempre los datos personales. El lector guarda todas las variables; reconocer un nombre o un teléfono solo sirve para proponerlo en la regla.
+- «Autorización de datos» es una pantalla nueva, solo con casos reales, para Administrador y Procesamiento. La regla es del estudio y vale para todas sus olas. Guardarla o quitarla queda en auditoría y vence los entregables.
+- «Sin respuesta» viene marcado como «no autoriza». Una ola sin la pregunta cuenta como sin respuesta.
+- En Excel y en pantalla la celda dice «No autoriza»; en SPSS queda vacía. Si se oculta una nota, también su grupo en el .sav.
+- Las cifras agregadas no cambian. Si se ocultan los comentarios, los de quienes no autorizan no se codifican en «Preguntas abiertas».
+- La base cliente trae todas las variables no excluidas en Mapeo, con etiquetas y comentarios. El permiso de descarga por publicación sigue igual.
+- Los comentarios del dashboard conservan ocultos los teléfonos y correos escritos en ellos.
+- Sin regla no se bloquea la publicación: se avisa.
+
 #### Desviaciones de la versión 2.3.0
 
 - «Procesos» es una pantalla nueva, solo con casos reales. Lee la ficha comercial en Excel y propone un proceso por bloque: preguntas, banners y abiertas por notas. Lo que no se encuentra se informa; nada se adivina.
@@ -447,8 +459,8 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 - Las filas y columnas sin casos no se muestran. La satisfacción neta aparece en 1 a 7 y en las escalas con cortes escritos en Mapeo; en otras, solo la distribución, la media y la desviación.
 - «Desviación típica» es la de la muestra (n − 1). Con peso, usa la base efectiva y se ven las bases sin ponderar y ponderada.
 - Los temas de una codificada no vienen en el MDD, el DDF ni el .sav: se importan de un proceso anterior o se escriben.
-- «Abiertas codificadas» trae comentarios, con teléfonos, correos y documentos ocultos.
-- La base de clientes con nombre y teléfono, que algunas fichas piden, no se genera: las salidas excluyen los datos personales.
+- «Abiertas codificadas» trae comentarios, completos desde la versión 2.4.0.
+- La base de clientes con nombre y teléfono, que algunas fichas piden, sale en la base cliente desde la versión 2.4.0.
 - El Excel no lleva logotipo.
 - El lector de grillas acepta `LevelId:C1` y numeración por entrevista, que es como las escribe Dimensions. Con un estudio real con dos loops, los procesos dieron las mismas cifras que los del equipo.
 
@@ -479,7 +491,7 @@ Con casos reales:
 - Solo se crean estudios CEX.
 - Un archivo acumulado se separa en olas por una variable o por fecha de inicio y de término, con vista previa editable. Cada ola guarda qué casos usa, no una copia.
 - Un archivo con varias olas queda en espera hasta elegir cuál se procesa. La elegida se suma al histórico; nada del histórico se reemplaza sin marcarlo. Sustituye a «Separar en olas».
-- «Base de datos» es una pantalla nueva, solo de consulta: registros y valores de cada variable, sin datos personales.
+- «Base de datos» es una pantalla nueva, solo de consulta: registros y valores de cada variable.
 - «Eliminar registros» es una pantalla nueva. No borra datos: excluye filas del cálculo, con justificación obligatoria y auditoría, y permite restaurarlas. También entra el rol Analista.
 - Una ola leída con una versión anterior del lector se avisa en Carga y en Mapeo, y se vuelve a leer desde el original guardado.
 - «Equivalente» y «Recodificar» no se ofrecen cuando cambia una escala: falta una fórmula de conversión.

@@ -138,7 +138,7 @@ def answers(key: str, wave: str, wanted: list[Question], texts: list[str] = ()) 
             out[q.id] = pl.select(pl.when(some).then(lists)).to_series()
     for name in texts:
         values = s.df[name].cast(pl.String).to_list() if s.has(name) else [None] * n
-        out[name] = pl.Series([None if v is None else reader.hide_contacts(v) for v in values], dtype=pl.String)
+        out[name] = pl.Series(values, dtype=pl.String)
     return pl.DataFrame([c.alias(name) for name, c in out.items()]).filter(keep) if out else pl.DataFrame()
 
 

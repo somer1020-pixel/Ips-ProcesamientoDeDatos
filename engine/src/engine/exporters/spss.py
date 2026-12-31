@@ -109,13 +109,15 @@ def stack(parts: list[list[Column]]) -> list[Column]:
     return out
 
 
-def derived(ds: Dataset, df: pl.DataFrame) -> list[Column]:
+def derived(ds: Dataset, df: pl.DataFrame, hide: Sequence[str] = ()) -> list[Column]:
     """Lo que agrega el proceso: la ola, el peso y el grupo de cada nota según los cortes del estudio."""
     out = [Column("OLA", "Ola", df["wave"].cast(pl.Float64)), Column("PESO", WEIGHT, df["weight"].cast(pl.Float64))]
     for key, (name, label, texts) in GROUPS.items():
         if key in ds.cuts and ds.variable(key):
             x, cut = df[key].to_numpy(), ds.cuts[key]
             group = np.where((x >= cut.top[0]) & (x <= cut.top[1]), 3.0, np.where((x >= cut.bottom[0]) & (x <= cut.bottom[1]), 1.0, 2.0))
+            if ds.variable(key).name in hide:  # el grupo diría la nota que se ocultó
+                x = np.where(df["denied"].to_numpy(), -1, x)
             out.append(Column(name, label, pl.Series(np.where(x >= 0, group, np.nan)).fill_nan(None), {i + 1.0: t for i, t in enumerate(texts)}))
     return out
 

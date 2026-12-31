@@ -24,6 +24,7 @@ from ...core.waves import compare_questionnaires
 from ..dimensions import reader as dimensions
 from ...exporters import spss
 from . import reader, records, split
+from .consent import Consent, cover
 from .suggest import COLUMNS, CONCEPTS, MAX_ATTRIBUTES, SCALES, suggest
 
 KEY = re.compile(r"r([0-9a-f]{16})\.([0-9a-f]{16})")
@@ -31,7 +32,7 @@ ID = re.compile(r"[0-9a-f]{16}")
 WAVE = re.compile(r"20\d\d(0[1-9]|1[0-2])")
 LABELS = {"sex": "Sexo", "age": "Edad", "zone": "Zona", "channel": "Canal", "reason": "Etapa o motivo"}
 OUT_OF_RANGE_LIMIT = .01
-READER = 3
+READER = 4
 """Súbalo, junto con `WaveFile.CurrentReader` en la aplicación, cuando cambie lo que se entiende de un archivo ya cargado."""
 
 
@@ -71,6 +72,7 @@ class Definition(BaseModel):
     waves: list[WaveFile]
     variables: list[MappedVariable] = []
     changes: list[AppliedChange] = []
+    consent: Consent | None = None
 
 
 def root() -> Path:
@@ -175,6 +177,7 @@ class Source:
             self.notes = [[name, result if severity == "ok" else f"{result}. Cuenta el archivo completo, no solo esta ola", severity] for name, result, severity in self.notes]
         self.hidden: set[str] = set()
         self.recodes: dict[str, dict[str, str]] = {}
+        self.consent = definition.consent
         for c in sorted(definition.changes, key=lambda c: c.wave):
             later = item.wave >= c.wave
             if c.kind == "renamed" and c.resolution == "Equivalent" and later:
@@ -193,6 +196,10 @@ class Source:
 
     def has(self, name: str) -> bool:
         return name in self.meta and not self.meta[name]["personal"] and name not in self.hidden
+
+    def denied(self) -> pl.Series:
+        """Registros que no autorizan compartir sus datos."""
+        return self.consent.denied(self.df, self.meta) if self.consent else pl.Series([False] * self.df.height, dtype=pl.Boolean)
 
     def id_values(self, name: str | None) -> list[str | None]:
         if name is None or not self.has(name):
@@ -289,19 +296,18 @@ def processed(key: str, wave: str) -> list[spss.Column]:
     keep = pl.Series(_unique(s.id_values(ident), item.keep_first)[0])
     labels, before = _labels(study, item.file), {c.names[0]: c.names[1] for c in definition.changes if c.kind == "renamed" and c.resolution == "Equivalent"}
     mapped = {v.name: v for v in definition.variables}
+    if s.consent:
+        s.df = cover(s.df, s.consent.columns(s.df), s.denied())
     out = []
     for name, info in s.meta.items():
-        if name not in mapped or not s.has(name):  # excluida, personal o discontinuada
+        if name not in mapped or not s.has(name):  # excluida o discontinuada
             continue
         source = name if name in labels else before.get(name, name)
         found, values = labels.get(source, {}), s.df[name].filter(keep)
         c = spss.Column(name, info["label"], values, found)
         if info["kind"] == "date":
             c.values, c.labels = values.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False), {}
-        elif info["kind"] == "text":
-            if not found:
-                c.values = pl.Series([None if v is None else reader.hide_contacts(v) for v in values.to_list()], dtype=pl.String)
-        else:
+        elif info["kind"] == "num":
             c.missing = [float(value) for value, _ in info["missing"]] + mapped[name].missing
             c.ranges = [r for r in info["ranges"] if all(np.isfinite(r))]
             codes = {float(new): float(old) for new, old in s.recodes.get(name, {}).items()}
@@ -392,6 +398,9 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
         columns["verbatim"] = ["" if v is None else reader.hide_contacts(str(v)) for v in s.df[text].to_list()] if text and s.has(text) else [""] * n
         w = s.df[weight].to_numpy().astype(float) if weight and s.has(weight) else np.ones(n)
         bad_weight = int((~np.isfinite(w) | (w <= 0)).sum())
+        columns["denied"] = s.denied()
+        if text and s.consent and text in s.consent.hide:
+            columns["verbatim"] = ["" if no else v for v, no in zip(columns["verbatim"], columns["denied"].to_list())]
         columns["weight"] = np.where(np.isfinite(w) & (w > 0), w, 0.0)
         dates = _iso_dates(s, date)
         frame = pl.DataFrame(columns).filter(pl.Series(keep))
@@ -403,17 +412,27 @@ def build(study: str, version: str, definition: Definition) -> tuple[Dataset, di
             id_found=bool(ident and s.has(ident)), repeated=sorted(set(repeated)), resolved=s.item.keep_first, outside=outside,
             outside_blocking=[k for k, c in outside.items() if c / total > OUT_OF_RANGE_LIMIT],
             bad_weight=bad_weight, weight=weight, empty=[m["name"] for m in s.meta.values() if m["empty"]],
-            personal=[m["name"] for m in s.meta.values() if m["personal"]],
+            contact=[m["name"] for m in s.meta.values() if m.get("contact") and s.has(m["name"]) and m["name"] in {v.name for v in definition.variables}],
+            consent=definition.consent, denied=int(frame["denied"].sum()),
             dates_outside=0 if s.item.select and s.item.select.first and s.item.select.variable == date else sum(not d.startswith(month) for d in dates), removed=s.removed, has_date=bool(dates), variables=len(s.meta), no_answer=states[NO_ANSWER],
             missing=[v.name for v in [*single.values(), *attributes] if v.name not in s.meta],
             texts=int(bool(text and s.has(text))), notes=s.notes, effective=effective_base(frame["weight"].to_numpy()))
     ds = Dataset(key=f"r{study}.{version}", module="CEX", waves=[s.wave for s in sources], responses=pl.concat(frames), synthetic=False, cuts=cuts,
                  attributes=shown, options=options, variables=variables, has_text=text is not None, has_weight=weight is not None)
+    if definition.consent:
+        _check_consent(definition.consent, sources, ident)
     for name in ("cex.satisfaction_overall", "cex.nps", "cex.ces"):
         _check_new_scale(definition, single.get(name), sources)
     for v in attributes:
         _check_new_scale(definition, v, sources)
     return ds, reports
+
+
+def _check_consent(consent: Consent, sources: list[Source], ident: str | None) -> None:
+    if not any(consent.variable in s.meta for s in sources):
+        raise ValueError(f"El estudio no tiene la variable de autorización {consent.variable}.")
+    if ident in consent.hide or consent.variable in consent.hide:
+        raise ValueError("No se puede ocultar la variable que identifica cada encuesta ni la propia pregunta de autorización.")
 
 
 def _check_new_scale(definition: Definition, v: MappedVariable | None, sources: list[Source]) -> None:
@@ -473,13 +492,16 @@ def validation(report: dict[str, Any], wave: str, previous: int | None, miles: C
     add("Variables vacías", f"{listing(r['empty'])} sin respuestas" if r["empty"] else "Ninguna", "warning" if r["empty"] else "ok", r["empty"])
     if r["has_date"]:
         add("Fechas fuera de la ola", f"{miles(r['dates_outside'])} encuestas fuera de {wave[:4]}-{wave[4:]}" if r["dates_outside"] else "0 casos", "warning" if r["dates_outside"] else "ok")
-    add("Datos personales", f"{listing(r['personal'])}: no se copian al cálculo ni a las salidas" if r["personal"] else "No se detectaron. Revise que ninguna variable identifique personas", "ok" if r["personal"] else "warning", r["personal"])
+    if c := r["consent"]:
+        add("Autorización de datos", f"{miles(r['denied'])} registros no autorizan según {c.variable}: en ellos se ocultan {listing(c.hide)}", "ok", c.hide)
+    elif r["contact"]:
+        add("Autorización de datos", f"Sin regla: {listing(r['contact'])} {'sale' if len(r['contact']) == 1 else 'salen'} de todos los registros. Defínala en «Autorización de datos»", "warning", r["contact"])
     for note in r["notes"]:
         add(*note)
     if previous:
         change = 100 * (r["cases"] - previous) / previous
         add("Diferencias con la ola anterior", f"Casos: {miles(r['cases'])} frente a {miles(previous)}", "warning" if abs(change) > 10 else "ok")
-    reading = [dict(name="Variables", value=r["variables"]), dict(name="Con datos personales", value=len(r["personal"])), dict(name="Textos abiertos asociados", value=r["texts"]),
+    reading = [dict(name="Variables", value=r["variables"]), dict(name="Registros que no autorizan", value=r["denied"]), dict(name="Textos abiertos asociados", value=r["texts"]),
                dict(name="Respuestas «No sabe o no responde»", value=r["no_answer"])]
     return dict(checks=checks, reading=reading, duplicates=[] if r["resolved"] else r["repeated"], blocking=sum(c["severity"] == "blocking" for c in checks),
                 warnings=sum(c["severity"] == "warning" for c in checks), ok=sum(c["severity"] == "ok" for c in checks))
@@ -487,7 +509,7 @@ def validation(report: dict[str, Any], wave: str, previous: int | None, miles: C
 
 def save(study: str, definition: Definition) -> dict[str, Any]:
     """Comprueba la definición completa antes de escribirla. Una versión guardada no se modifica."""
-    text = definition.model_dump_json()
+    text = definition.model_dump_json(exclude=None if definition.consent else {"consent"})
     version = hashlib.sha256(text.encode()).hexdigest()[:16]
     ds, reports = build(study, version, definition)
     folder = study_folder(study) / "snapshots"
@@ -538,6 +560,10 @@ def load(key: str) -> Dataset:
 
 def reports(key: str) -> dict[str, dict[str, Any]]:
     return _dataset(key)[1]
+
+
+def consent(key: str) -> Consent | None:
+    return _dataset(key)[2].consent
 
 
 def changes(key: str) -> list[dict[str, Any]]:

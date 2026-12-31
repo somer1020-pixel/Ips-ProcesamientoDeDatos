@@ -99,15 +99,13 @@ def test_indicators_match_hand_calculation(api, one):
     assert d["about"]["synthetic"] is False
 
 
-def test_personal_data_is_never_copied(api, one, tmp_path):
-    folder = tmp_path / "studies" / STUDY
-    assert {"NOMBRE_CLIENTE", "FONO"}.isdisjoint(pl.read_parquet(folder / "files" / F1 / "responses.parquet").columns)
+def test_lo_excluido_en_mapeo_no_sale(api, one, tmp_path):
     q = dict(study=one[1]["key"], waves=["202611"], wave="202611", questions=["P1", "P2", "REGALO"], banners=["sex", "v:REGALO"])
     outputs = {k: api.post(f"/exports/{k}", json=q) for k in catalog.EXPORTERS}
     assert all(r.status_code == 200 for r in outputs.values())
     text = json.dumps([[str(c) for c in row] for k in ("excel_client", "excel_tables") for s in openpyxl.load_workbook(io.BytesIO(outputs[k].content), read_only=True)
                        for row in s.iter_rows(values_only=True)]) + outputs["html"].text
-    assert "Persona inventada" not in text and "912345" not in text and "sintéticos" not in text and "Llámenme" not in text
+    assert "Persona inventada" not in text and "912345" not in text and "sintéticos" not in text and "Llámenme" not in outputs["html"].text and "Llámenme" not in outputs["excel_tables"].content.decode("latin-1")
     groups = api.get(f"/studies/{one[1]['key']}/open-text/202611").json()["groups"]
     assert "1234" not in json.dumps(groups) and all(g["suggested"] is None for g in groups)
     import base64
@@ -130,7 +128,7 @@ def test_spss_output_round_trip(api, one, tmp_path):
     assert df.columns == ["FOLIO", "FECHA", "P1", "P2", "P4_1", "P4_2", "D1", "D2", "REGALO", "POND", "COMENT", "OLA", "PESO", "NPS_GRUPO", "CSAT_GRUPO"]
     for name in ("FOLIO", "FECHA", "P1", "P2", "P4_1", "D1", "D2", "REGALO"):
         assert df[name].to_list() == origin[name], name
-    assert df["COMENT"].to_list()[:3] == ["Muy buena atención", "Llámenme al [dato personal]", ""]
+    assert df["COMENT"].to_list()[:3] == ["Muy buena atención", "Llámenme al +56 9 1234 5678", ""]
     assert meta.column_names_to_labels["P2"] == LABELS["P2"] and meta.variable_value_labels["P1"] == ENDS and meta.variable_value_labels["D2"] == VALUES["D2"]
     assert meta.missing_ranges["P1"] == [dict(lo=99.0, hi=99.0)] and "P2" not in meta.missing_ranges
     # A mano: 40 promotores, 30 neutros, 20 detractores y 10 sin respuesta.

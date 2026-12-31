@@ -18,7 +18,7 @@
 <form method="get" action="@root" hx-boost="true" class="fila fin gap16">
 <div class="campo" style="flex: 2 1 240px"><label for="ids">ID, uno o varios separados por coma</label><input id="ids" name="ids" class="inp" value="@Model.Ids"></div>
 <div class="campo" style="flex: 2 1 240px"><label for="variable">Variable</label><select id="variable" name="variable" class="inp" data-auto><option value="">Todas</option>
-@foreach (var m in Model.State.Mapping.Where(m => m is { Personal: false, Empty: false })) { <option value="@m.Name" selected="@(m.Name == q.Variable)">@m.Name@(m.Label != m.Name ? $" · {Short(m.Label)}" : "")</option> }
+@foreach (var m in Model.State.Mapping.Where(m => m is { Empty: false })) { <option value="@m.Name" selected="@(m.Name == q.Variable)">@m.Name@(m.Label != m.Name ? $" · {Short(m.Label)}" : "")</option> }
 </select></div>
 @if (q.Variable is not null)
 {
