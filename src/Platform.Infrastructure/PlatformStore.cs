@@ -19,6 +19,23 @@ public sealed record TablePlan(List<string> Questions, List<string> Banners)
     public string Reference { get; init; } = "";
 }
 
+/// <summary>Una tabla de un proceso. Con Filter, solo cuenta a quienes respondieron esa pregunta con una nota entre Low y High.</summary>
+public sealed record ProcessTable(string Question)
+{
+    public string Title { get; init; } = "";
+    /// <summary>Nombre del filtro en el índice, por ejemplo «Notas de 6 a 7».</summary>
+    public string Name { get; init; } = "";
+    public string? Filter { get; init; }
+    public int Low { get; init; }
+    public int High { get; init; }
+}
+
+/// <summary>Un corte por columna. Base agrega una columna con todos los que tienen dato en él.</summary>
+public sealed record ProcessBanner(string Id, bool Base);
+
+/// <summary>Un bloque de la ficha comercial: qué preguntas por qué banners. Los que comparten File van en el mismo Excel.</summary>
+public sealed record ProcessPlan(string Id, string Name, string File, List<ProcessTable> Tables, List<ProcessBanner> Banners);
+
 /// <summary>Una ola cargada: su archivo vigente y lo que informó la validación.</summary>
 public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
 {
@@ -27,7 +44,7 @@ public sealed record WaveFile(string Wave, string FileId, UploadInfo Upload)
     public int Duplicates { get; init; }
 
     /// <summary>Igual que READER en el motor. Una ola leída con uno anterior se puede volver a leer sin subir el archivo.</summary>
-    public const int CurrentReader = 2;
+    public const int CurrentReader = 3;
     public int Reader { get; init; }
     /// <summary>Si el archivo acumula varias olas, qué casos son de esta. Sin valor, usa el archivo completo.</summary>
     public WaveSelection? Select { get; init; }
@@ -83,6 +100,13 @@ public sealed class StudyState
     public Dictionary<string, int> PeriodWeightVersions { get; set; } = [];
     public TablePlan Plan { get; set; } = new([], []);
     public int PlanVersion { get; set; } = 1;
+    public List<ProcessPlan> Processes { get; set; } = [];
+    /// <summary>Pregunta codificada → etiqueta del código → tema.</summary>
+    public Dictionary<string, Dictionary<string, string>> Themes { get; set; } = [];
+    public string ProcessTitle { get; set; } = "";
+    public string ProcessCode { get; set; } = "";
+    /// <summary>Lo que la ficha pide y no se encontró en el estudio.</summary>
+    public List<string> ProcessNotes { get; set; } = [];
     public int CodebookVersion { get; set; } = 1;
     public int CodingVersion { get; set; } = 1;
     public List<Code> Codes { get; set; } = [];

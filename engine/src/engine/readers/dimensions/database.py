@@ -8,7 +8,7 @@ Ninguna de las dos escribe.
 import re
 import sqlite3
 import struct
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -18,7 +18,7 @@ DAMAGED = "El archivo DDF está dañado o incompleto. Ciérrelo en Dimensions y 
 class Database(Protocol):
     def tables(self) -> set[str]: ...
     def columns(self, table: str) -> list[str]: ...
-    def rows(self, table: str, columns: list[str], order: str | None = None) -> list[tuple]: ...
+    def rows(self, table: str, columns: list[str], order: Sequence[str] = ()) -> list[tuple]: ...
     def close(self) -> None: ...
 
 
@@ -37,8 +37,8 @@ class SqliteFile:
     def columns(self, table: str) -> list[str]:
         return [r[1] for r in self.db.execute(f"PRAGMA table_info({self._quote(table)})")]
 
-    def rows(self, table: str, columns: list[str], order: str | None = None) -> list[tuple]:
-        by = f" ORDER BY {self._quote(order)}" if order else ""
+    def rows(self, table: str, columns: list[str], order: Sequence[str] = ()) -> list[tuple]:
+        by = f" ORDER BY {', '.join(map(self._quote, order))}" if order else ""
         return self.db.execute(f"SELECT {', '.join(map(self._quote, columns))} FROM {self._quote(table)}{by}").fetchall()
 
     def close(self) -> None:
@@ -208,15 +208,15 @@ class WideFile:
             body += SIZES[kind] if kind < 10 else (kind - 12) // 2
         return out + [None] * (count - len(out))
 
-    def rows(self, table: str, columns: list[str], order: str | None = None) -> list[tuple]:
+    def rows(self, table: str, columns: list[str], order: Sequence[str] = ()) -> list[tuple]:
         page, names, key = self.schema[table]
         lower = {n.lower(): i for i, n in enumerate(names)}
         wanted = [lower[c.lower()] for c in columns]
-        if order and (key is None or key != lower[order.lower()]):
+        if order and (key is None or [key] != [lower[c.lower()] for c in order]):
             self.loaded = ("", [])
-            by = self.rows(table, [order])
+            by = self.rows(table, list(order))
             found = self.rows(table, columns)
-            return [found[i] for i in sorted(range(len(found)), key=lambda i: (by[i][0] is not None, by[i][0]))]
+            return [found[i] for i in sorted(range(len(found)), key=lambda i: [(v is not None, v) for v in by[i]])]
         if self.loaded[0] != table:
             self.loaded = table, list(self._table(page))
             self.cursor = 0, []

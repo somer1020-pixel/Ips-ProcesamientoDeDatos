@@ -14,7 +14,13 @@ from crear_sav import ENDS, LABELS, cases
 
 SCALE = [(f"_{i}", ENDS.get(float(i), str(i))) for i in range(1, 8)] + [("NS", "No sabe / No responde")]
 ITEMS = [("espera", "el tiempo de espera"), ("amabilidad", "la amabilidad del personal"), ("solucion", "la solución entregada")]
+REASONS = [("rapidez", "Atienden rápido"), ("amables", "Son amables"), ("caro", "Es caro"), ("nadie", "Código que nadie usa")]
 SERVICES = [("cuenta", "Cuenta corriente"), ("tarjeta", "Tarjeta"), ("credito", "Crédito")]
+
+
+def reasons(i: int) -> list[str]:
+    """Codificación inventada de la abierta P9: uno de cada cuatro no responde."""
+    return [["rapidez"], ["rapidez", "amables"], ["caro"], []][i % 4]
 
 
 def _labels(text: str) -> str:
@@ -65,6 +71,8 @@ def write(folder: Path, name: str, month: int, zones: list[str], repeat: bool) -
     variable("_19", "CANAL", 3, LABELS["CANAL"], listed([("_1", "Sucursal"), ("_2", "Web")]), one, design)
     variable("_20", "REGALO", 7, LABELS["REGALO"], where=design)
     variable("_21", "COMENT", 2, LABELS["COMENT"], where=design)
+    variable("_22", "P9", 2, "P9. ¿Por qué pone esa nota?", where=design)
+    variable("_23", "P9_COD", 3, "P9. ¿Por qué pone esa nota?", listed(REASONS), "", design)
     for i in range(1, 9):  # preguntas programadas que nadie respondió
         variable(f"_3{i}", f"RESERVA{i}", 2, f"Pregunta de reserva {i}", where=design)
 
@@ -79,6 +87,8 @@ def write(folder: Path, name: str, month: int, zones: list[str], repeat: bool) -
         "P6:S": [";" + "".join(f"{number(s)};" for j, (s, _) in enumerate(SERVICES) if (i >> j) & 1 or not i & 7 and j == 0) for i in range(n)],
         "Clasificacion.D1:C1": [number(["Hombre", "Mujer"][int(x) - 1]) for x in data["D1"]], "Clasificacion.D2:C1": [number(f"_{x:.0f}") for x in data["D2"]],
         "CANAL:C1": [number(f"_{x:.0f}") for x in data["CANAL"]], "REGALO:B": [-1 if x == 1 else 0 for x in data["REGALO"]], "COMENT:X": data["COMENT"],
+        "P9:X": [None if not reasons(i) else f"Motivo inventado {i}" for i in range(n)],
+        "P9_COD:S": [";" + "".join(f"{number(c)};" for c in reasons(i)) if reasons(i) else None for i in range(n)],
         **{f"RESERVA{i}:X": [None] * n for i in range(1, 9)},
     }
     rows = [(i + 1, number(item), score(data[f"P4_{j + 1}"][i])) for i in range(n) for j, (item, _) in enumerate(ITEMS)]

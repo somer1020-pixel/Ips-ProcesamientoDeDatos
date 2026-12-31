@@ -1,0 +1,59 @@
+@model ProcessPage
+@inject Shell Shell
+@{
+    var p = Model.Plan; var bar = Model.Bar; var study = Shell.Study!;
+    ViewData["Title"] = p.Name; ViewData["Activo"] = "procesos";
+    ViewData["Contexto"] = $"{study.ClientName} · {study.Name}{(bar is null ? "" : " · " + Period.Title(bar.Info.Code))}";
+    var list = $"/estudios/{study.Id}/procesos"; var root = $"{list}/{p.Id}"; var at = bar is null ? "" : $"?ola={Format.Wave(bar.Wave)}&periodo={bar.Period}";
+    var questions = Model.Questions.ToDictionary(q => q.Id); var scales = Model.Questions.Where(q => q.Kind == "scale").ToList();
+    string Short(string text) => text.Length > 70 ? text[..70] + "…" : text;
+    string Option(ProcessQuestion q) => q.Label.StartsWith(q.Id) ? Short(q.Label) : $"{q.Id} | {Short(q.Label)}";
+    string Value(string kind, double? v) => v is null or 0 ? "–" : kind switch { "mean" => Format.Number(v.Value, 1), "sd" => Format.Number(v.Value, 2), _ => Format.Number(v.Value, 0) };
+    var widest = 60;
+}
+<div class="entre"><div class="pila gap4"><p class="cap"><a href="@list@(at)">Procesos</a></p><h1>@p.Name</h1><p class="sub">@p.Tables.Count @(p.Tables.Count == 1 ? "tabla" : "tablas") por Total@(string.Concat(p.Banners.Select(b => ", " + (questions.GetValueOrDefault(b.Id)?.Label ?? b.Id)))).</p></div>
+@if (bar is not null && Model.Missing.Count == 0) { <div class="fila"><a class="btn" href="@list/excel@(at)&archivo=@Uri.EscapeDataString(p.File)">Descargar Excel</a></div> }</div>
+@if (Model.Missing.Count > 0) { <div class="aviso warning"><strong>El proceso usa variables que ya no están en el estudio</strong><span>@string.Join(", ", Model.Missing). Quítelas de la lista o inclúyalas en Mapeo.</span></div> }
+@if (bar is null) { <div class="aviso warning">Todavía no hay una ola que se pueda calcular.</div> }
+<div class="cols">
+<div class="pila3 c1">
+<form method="post" action="@root@(at)" asp-antiforgery="true" hx-boost="true" class="card pila3">
+<h2>Banners</h2>
+<ul class="lista"><li><span>Total</span><span class="cap" style="padding: 7px 10px">Siempre</span></li>
+@foreach (var b in p.Banners) { var name = questions.GetValueOrDefault(b.Id)?.Label ?? b.Id; <li><span>@name<label class="chk"><input type="checkbox" name="conBase" value="@b.Id" checked="@b.Base" data-auto>Columna Base</label></span><button class="btn quieto mini" name="quitarBanner" value="@b.Id" aria-label="Quitar @name">Quitar</button></li> }</ul>
+<div class="campo"><label for="agregarBanner">Agregar banner</label><select id="agregarBanner" name="agregarBanner" class="inp" data-auto><option value="">Elegir…</option>@foreach (var q in Model.Questions.Where(q => q.Banner && p.Banners.All(b => b.Id != q.Id))) {<option value="@q.Id">@Option(q) (@q.Options.Count)</option>}</select></div>
+<div class="campo"><label for="agregarTabla">Agregar pregunta</label><select id="agregarTabla" name="agregarTabla" class="inp" data-auto><option value="">Elegir…</option>@foreach (var q in Model.Questions) {<option value="@q.Id">@Option(q)</option>}</select></div>
+<details><summary>Nombre y archivo</summary><div class="pila3" style="padding-top: 12px"><div class="campo"><label for="nombre">Nombre</label><input id="nombre" name="nombre" class="inp" maxlength="60" value="@p.Name"></div>
+<div class="campo"><label for="archivo">Archivo Excel</label><input id="archivo" name="archivo" class="inp" maxlength="60" value="@p.File" list="archivos"><datalist id="archivos">@foreach (var f in Model.Files) {<option value="@f"></option>}</datalist></div><button class="btn sec" style="align-self: flex-start">Guardar</button></div></details>
+</form>
+<section class="card pila3"><h2>Tablas</h2>
+@for (var i = 0; i < p.Tables.Count; i++)
+{
+    var t = p.Tables[i]; var q = questions.GetValueOrDefault(t.Question);
+    <details><summary>@(i + 1). @t.Question@(t.Name.Length > 0 ? $": {t.Name}" : "")</summary><div class="pila3" style="padding: 12px 0">
+    <form method="post" action="@root/tabla/@i@(at)" asp-antiforgery="true" class="pila3">
+    <div class="campo"><label for="titulo-@i">Título</label><textarea id="titulo-@i" name="titulo" class="inp" rows="3" maxlength="500">@(t.Title.Length > 0 ? t.Title : q?.Title)</textarea></div>
+    <div class="campo"><label for="filtro-@i">Solo quienes respondieron en</label><select id="filtro-@i" name="filtro" class="inp"><option value="">Todos</option>@foreach (var x in scales) {<option value="@x.Id" selected="@(x.Id == t.Filter)">@Option(x)</option>}</select></div>
+    <div class="fila fin"><div class="campo f1"><label for="desde-@i">Desde la nota</label><input id="desde-@i" name="desde" type="number" min="0" max="100" class="inp" value="@(t.Filter is null ? null : t.Low)"></div><div class="campo f1"><label for="hasta-@i">Hasta la nota</label><input id="hasta-@i" name="hasta" type="number" min="0" max="100" class="inp" value="@(t.Filter is null ? null : t.High)"></div></div>
+    <div class="campo"><label for="nombre-@i">Nombre del filtro</label><input id="nombre-@i" name="nombreFiltro" class="inp" maxlength="60" value="@t.Name"></div>
+    <button class="btn sec mini" style="align-self: flex-start">Guardar tabla</button></form>
+    <form method="post" action="@root@(at)" asp-antiforgery="true" hx-boost="true" class="fila">@foreach (var b in p.Banners.Where(b => b.Base)) {<input type="hidden" name="conBase" value="@b.Id">}@if (i > 0) {<button class="btn quieto mini" name="subir" value="@i">Subir</button>}<button class="btn quieto mini" name="quitarTabla" value="@i">Quitar</button></form></div></details>
+}</section>
+</div>
+<div class="pila3 c4">
+@if (bar is not null) { <form method="get" action="@root" hx-boost="true" class="fila card fin gap16"><partial name="_PeriodFilters" model="bar" /></form> <partial name="_PeriodNote" model="bar.Info" /> }
+@foreach (var (t, i) in Model.Tables.Select((t, i) => (t, i)))
+{
+    if (t.Empty) { <section class="card pila"><h3>@(i + 1). @t.Title</h3><p class="muted">@(t.Name.Length > 0 ? $"Filtro: {t.Name}. " : "")Sin casos en este periodo: no se incluye en el Excel.</p></section> continue; }
+    var columns = t.Columns.Take(widest).ToList();
+<section class="pila"><h3>@(i + 1). @t.Title</h3>@if (t.Name.Length > 0) {<p class="cap">Filtro: @t.Name</p>}
+<div class="scroll"><table class="t densa banner"><thead><tr><th scope="col" rowspan="2" style="min-width: 190px">Porcentajes por columna</th>
+@for (var c = 0; c < columns.Count;) { var span = columns.Skip(c).TakeWhile(x => x.Group == columns[c].Group).Count(); <th scope="colgroup" colspan="@span" style="text-align: center">@columns[c].Group</th> c += span; }</tr>
+<tr>@foreach (var c in columns) {<th scope="col" class="n" style="min-width: 74px">@c.Label</th>}</tr></thead><tbody>
+<tr><th scope="row" class="base">@t.BaseLabel@(t.Columns[0].Weighted is null ? "" : " sin ponderar")</th>@foreach (var c in columns) {<td class="n base">@Format.Integer(c.N)</td>}</tr>
+@if (t.Columns[0].Weighted is not null) {<tr><th scope="row" class="base">@t.BaseLabel ponderada</th>@foreach (var c in columns) {<td class="n base">@Format.Integer(c.Weighted ?? 0)</td>}</tr>}
+@foreach (var r in t.Rows) { var net = r.Kind is "net" or "theme" ? "neto" : ""; <tr><th scope="row" class="@net">@r.Label</th>@foreach (var v in r.Values.Take(widest)) {<td class="n @net">@Value(r.Kind, v)</td>}</tr> }
+</tbody></table></div>@if (t.Columns.Count > widest) {<p class="cap">Se muestran @widest de @t.Columns.Count columnas. El Excel las trae todas.</p>}</section>
+}
+@if (Model.Tables.Count > 0) { <section class="card pila"><h3>Notas</h3><p>Base: quienes respondieron la pregunta. Las filas y las columnas sin ningún caso no se muestran. La desviación típica es la de la muestra (n − 1).</p><p>Es un documento de trabajo del equipo: muestra todas las bases, también las menores a la mínima para publicar, y no lleva pruebas de significancia.</p></section> }
+</div></div>

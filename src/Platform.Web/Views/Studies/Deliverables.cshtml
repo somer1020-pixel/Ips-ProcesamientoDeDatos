@@ -54,6 +54,12 @@ else
 <section class="card pila3"><h2>Base procesada en SPSS</h2>
 <p>Trae las encuestas de @(info.Kind == "wave" ? "la ola" : "todas las olas del periodo") que entran al cálculo, sin las eliminadas, y las variables que no se excluyeron en Mapeo. Los datos personales detectados quedan fuera.</p>
 <p class="muted">Al final agrega la ola, el peso (PESO) y los grupos de NPS y satisfacción. SPSS no activa el peso solo: use Datos, Ponderar casos, y elija PESO.</p></section>
+@if (s.Processes.Count > 0)
+{
+<section class="card pila3"><div class="entre"><h2>Procesos</h2>@Ui.Badge("neutral", "No se publica")</div>
+<div class="fila">@foreach (var f in s.Processes.Select(p => p.File).Distinct(StringComparer.OrdinalIgnoreCase)) {<a class="btn sec mini" href="/estudios/@study.Id/procesos/excel?archivo=@Uri.EscapeDataString(f)&ola=@Format.Wave(Shell.Wave!)&periodo=@info.Kind">@f</a>}<a class="btn sec mini" href="/estudios/@study.Id/procesos/abiertas?ola=@Format.Wave(Shell.Wave!)&periodo=@info.Kind">Abiertas codificadas</a></div>
+<p class="muted">Se calculan al descargarlos. Muestran todas las bases, también las menores a la mínima, por eso no salen del equipo. Se configuran en <a href="/estudios/@study.Id/procesos">Procesos</a>.</p></section>
+}
 <section class="card pila3"><h2>Base cliente en Excel</h2>
 @if (s.Real) { var personal = s.Mapping.Where(m => m.Personal).Select(m => m.Name).ToList();
 <p>@(personal.Count == 0 ? "No se detectaron variables con datos personales. Revise el mapeo antes de publicar." : $"{string.Join(", ", personal)} {(personal.Count == 1 ? "queda" : "quedan")} siempre fuera.") Los comentarios abiertos tampoco se incluyen.</p> }

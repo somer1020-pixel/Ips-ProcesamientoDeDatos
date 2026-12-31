@@ -337,12 +337,17 @@ class _Reader:
         self.columns: list[pl.Series] = []
         self.taken: set[str] = set()
         self.unknown: list[str] = []
+        self.sets: dict[str, dict[str, Any]] = {}
         self.unread: list[str] = []
         self.statuses: dict[str, int] | None = None
         self.cases = 0
 
     def query(self, table: str, columns: list[str]) -> list[tuple]:
-        return self.db.rows(table, columns, order=":P0")
+        return self.db.rows(table, columns, order=self._keys(table))
+
+    def _keys(self, table: str) -> list[str]:
+        """De la encuesta a la fila: «:P2», «:P1», «:P0». A veces «:P0» solo numera las filas de cada encuesta, por eso se usan todas."""
+        return sorted((c for c in self.db.columns(table) if re.fullmatch(r":P\d+", c)), key=lambda c: -int(c[2:]))
 
     def run(self) -> None:
         tables = self.db.tables()
@@ -354,7 +359,7 @@ class _Reader:
         if not self.cases:
             raise ValueError("El archivo no tiene casos.")
         levels["L1"].rows = [(i, ()) for i in range(self.cases)]
-        levels["L1"].keys = {key: row for (key,), row in zip(rows, levels["L1"].rows)}
+        levels["L1"].keys = {key: row for key, row in zip(rows, levels["L1"].rows)}
         pending = [t for t in info if t != "L1" and t in tables]
         while pending:
             ready = [t for t in pending if info[t][0] in levels]
@@ -384,7 +389,15 @@ class _Reader:
         categories = self.q.categories(level.loop.node) if level.loop else []
         by_value = _by_value(categories)
         found: dict[str, str] = {}
-        for key, above, item in self.query(level.table, [":P0", ":P1", "LevelId:L"]):
+        ident = next((c for c in self.db.columns(level.table) if c.startswith("LevelId:")), None)  # «LevelId:L» o, en un loop de categorías, «LevelId:C1»
+        if ident is None:
+            raise ValueError(f"{level.title}: el DDF no identifica sus iteraciones. Expórtelo otra vez desde Dimensions.")
+        keys = self._keys(level.table)
+        last = {k[-1]: k for k in parent.keys} if len({k[-1] for k in parent.keys}) == len(parent.keys) else {}
+        for *found_key, item in self.query(level.table, [*keys, ident]):
+            key, above = tuple(found_key), tuple(found_key[:-1])
+            if above not in parent.keys and above:  # el nivel solo guarda la fila superior, no toda la ruta
+                above = last.get(above[-1], above)
             if above not in parent.keys or key in level.keys:
                 raise ValueError(f"{level.title}: el DDF tiene filas sin su encuesta o repetidas. Expórtelo otra vez desde Dimensions.")
             value = _chosen(item, level.title)
@@ -485,7 +498,7 @@ class _Reader:
             return
         for c in categories:  # múltiple: una columna «No / Sí» por categoría, entre quienes respondieron
             self._spread(level, f"{name}{{{c.name}}}", f"{label}: {c.label}", [None if v is None else float(c.value in v) for v in chosen], pl.Float64, {0.0: "No", 1.0: "Sí"}, {},
-                         several, battery=name)
+                         several, battery=name, choice=c.label)
 
     @staticmethod
     def _plain(value: Any, suffix: str, name: str) -> Any:
@@ -501,10 +514,10 @@ class _Reader:
         except OverflowError as e:
             raise ValueError(f"{name}: el DDF guarda una fecha que no es válida.") from e
 
-    def _spread(self, level: Level, name: str, label: str, values: list[Any], kind: Any, labels: dict[Any, str], states: dict[Any, str], several: bool, battery: str | None = None) -> None:
+    def _spread(self, level: Level, name: str, label: str, values: list[Any], kind: Any, labels: dict[Any, str], states: dict[Any, str], several: bool, battery: str | None = None, choice: str | None = None) -> None:
         """Una columna por iteración: «P4[{espera}].nota». La encuesta sin esa iteración queda vacía."""
         if not level.path:
-            self._add(name, label, values, kind, labels, states, battery)
+            self._add(name, label, values, kind, labels, states, battery, choice=choice)
             return
         by_iteration: dict[tuple[str, ...], list[Any]] = {}
         for (case, items), value in zip(level.rows, values):
@@ -514,15 +527,24 @@ class _Reader:
         for combination in product(*(x.iterations for x in level.path)):
             full = ".".join([f"{x.title}[{{{item}}}]" for x, (item, _) in zip(level.path, combination)] + [name])
             text = ": ".join([titles[-1] or (label if not several else level.title), " · ".join(t for _, t in combination)])
+            item = " · ".join(t for _, t in combination).strip(" :")
             if several or battery:
                 text += f" · {label}"
-            self._add(full, text, by_iteration.get(tuple(i for i, _ in combination), [None] * self.cases), kind, labels, states, group)
+                item += f" · {label}"
+            self._add(full, text, by_iteration.get(tuple(i for i, _ in combination), [None] * self.cases), kind, labels, states, group, item, choice)
 
-    def _add(self, name: str, label: str, values: list[Any], kind: Any, labels: dict[Any, str], states: dict[Any, str], battery: str | None) -> None:
+    def _add(self, name: str, label: str, values: list[Any], kind: Any, labels: dict[Any, str], states: dict[Any, str], battery: str | None, item: str = "", choice: str | None = None) -> None:
         if name.lower() in self.taken:
             raise ValueError(f"{name}: la variable está repetida en el DDF.")
         self.taken.add(name.lower())
         info, column = describe(name, label, pl.Series(name, values, dtype=kind), labels, states=states, battery=battery)
+        if item and choice is None:
+            info["item"] = item
+        if choice is not None:  # «P6{tarjeta}» es parte de la pregunta múltiple «P6»
+            whole = name[:name.rindex("{")]
+            info["part"] = True
+            title = (item or label).removesuffix(f": {choice}")
+            self.sets.setdefault(whole, dict(name=whole, label=title, counted="1", members=[]))["members"].append([name, choice])
         self.variables.append(info)
         if column is not None:
             self.columns.append(column)
@@ -575,4 +597,4 @@ def read(mdd: Path, cases: Path, folder: Path) -> dict[str, Any]:
                 db.close()
         except (sqlite3.Error, struct.error, IndexError) as e:
             raise ValueError(DAMAGED) from e
-    return save(folder, reader.cases, reader.variables, reader.columns, notes=reader.notes())
+    return save(folder, reader.cases, reader.variables, reader.columns, notes=reader.notes(), sets=list(reader.sets.values()))

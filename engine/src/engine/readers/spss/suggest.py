@@ -35,7 +35,8 @@ def battery(name: str) -> str | None:
     """P4_1 → P4. Sin número final no hay batería."""
     m = re.match(r"^(.*?\D)[_.\s-]?\d+$", name)
     m2 = re.match(r"^(.+?)[_.\-\[{(]+\w+[\])}]*$", name)
-    return (m2 or m).group(1).rstrip("_.-") if (m2 or m) else None
+    found = (m2 or m).group(1).rstrip("_.-") if (m2 or m) else None
+    return None if found and found.upper() in ("P", "Q") else found  # P3 y P27 son dos preguntas, no una batería
 
 
 def short_names(labels: list[str]) -> list[str]:
@@ -70,7 +71,7 @@ def suggest(variables: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Un solo candidato por concepto; las baterías de notas se proponen como atributos."""
     found: dict[str, tuple[str, int, str]] = {}
     taken: set[str] = set()
-    usable = [v for v in variables if not v["personal"] and not v["empty"]]
+    usable = [v for v in variables if not v["personal"] and not v["empty"] and not v.get("part")]
     for concept, pattern, kind in [("core.id", _ID, "any"), ("core.date", re.compile(r"\b(fecha|date|datacollection)\b"), "any"), *_RULES]:
         best: tuple[int, dict[str, Any]] | None = None
         for v in usable:

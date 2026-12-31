@@ -227,7 +227,7 @@ def test_el_lector_propio_coincide_con_sqlite(tmp_path, encoding, page, key):
     names = one.columns("L1")
     assert two.columns("L1") == names and two.tables() == one.tables()
     for part in (names[:200], names[200:], names[5:9], [names[3], names[1]]):
-        assert two.rows("L1", part, ":P0") == one.rows("L1", part, ":P0")
+        assert two.rows("L1", part, [":P0"]) == one.rows("L1", part, [":P0"])
     one.close()
 
 

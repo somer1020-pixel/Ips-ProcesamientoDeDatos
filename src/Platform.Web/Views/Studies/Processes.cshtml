@@ -1,0 +1,64 @@
+@model ProcessesPage
+@inject Shell Shell
+@{
+    ViewData["Title"] = "Procesos"; ViewData["Activo"] = "procesos";
+    var study = Shell.Study!; var s = Model.State; var root = $"/estudios/{study.Id}/procesos"; var bar = Model.Bar;
+    ViewData["Contexto"] = $"{study.ClientName} · {study.Name}{(bar is null ? "" : " · " + Period.Title(bar.Info.Code))}";
+    var at = bar is null ? "" : $"ola={Format.Wave(bar.Wave)}&periodo={bar.Period}";
+    var labels = Model.Questions.ToDictionary(q => q.Id, q => q.Label);
+    var used = s.Processes.SelectMany(p => p.Tables).Select(t => t.Question).ToHashSet();
+    var multi = Model.Questions.Where(q => q.Kind == "multi" && (used.Contains(q.Id) || s.Themes.ContainsKey(q.Id))).ToList();
+}
+<div class="entre"><div class="pila gap4"><h1>Procesos</h1><p class="sub">Las tablas como las pide la ficha comercial: cada bloque de la ficha es un proceso con sus preguntas y sus banners.</p></div>
+<div class="fila"><button type="button" class="btn sec" data-open="nuevo-proceso">Nuevo proceso</button></div></div>
+@if (bar is null) { <div class="aviso warning"><strong>Todavía no hay una ola que se pueda calcular.</strong><span>Puede configurar los procesos; se calculan cuando el mapeo y la validación estén completos.</span></div> }
+else { <form method="get" action="@root" hx-boost="true" class="fila card fin gap16"><partial name="_PeriodFilters" model="bar" /></form> <partial name="_PeriodNote" model="bar.Info" /> }
+<div class="cols">
+<div class="pila3 c3">
+@if (s.Processes.Count == 0)
+{
+<section class="card pila3 vacio"><h2>Todavía no hay procesos</h2><p>Suba la ficha de procesos en Excel y se proponen los banners, los cruces y las abiertas por notas que pide. También puede crear un proceso a mano.</p></section>
+}
+@foreach (var group in s.Processes.GroupBy(p => p.File, StringComparer.OrdinalIgnoreCase))
+{
+<section class="card pila3"><div class="entre"><h2>@group.Key</h2>@if (bar is not null) {<a class="btn" href="@root/excel?archivo=@Uri.EscapeDataString(group.Key)&@at">Descargar Excel</a>}</div>
+<div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 24%">Proceso</th><th scope="col" class="n" style="width: 10%">Tablas</th><th scope="col" style="width: 42%">Banners, además de Total</th><th scope="col" style="width: 24%">Acciones</th></tr></thead><tbody>
+@foreach (var p in group)
+{
+    <tr><th scope="row"><a href="@root/@p.Id?@at">@p.Name</a></th><td class="n">@p.Tables.Count</td><td>@(p.Banners.Count == 0 ? "Ninguno" : string.Join(", ", p.Banners.Select(b => labels.GetValueOrDefault(b.Id, b.Id))))</td>
+    <td><div class="fila"><a class="btn sec mini" href="@root/@p.Id?@at">Ver y editar</a><form method="post" action="@root/@p.Id/eliminar" asp-antiforgery="true" data-confirm="Se eliminará el proceso «@p.Name». Los datos no cambian. ¿Continuar?"><button class="btn quieto mini">Eliminar</button></form></div></td></tr>
+}
+</tbody></table></div></section>
+}
+@if (multi.Count > 0)
+{
+<section class="card pila3"><div class="entre"><h2>Temas de las preguntas codificadas</h2>@if (bar is not null) {<a class="btn sec mini" href="@root/abiertas?@at">Descargar abiertas codificadas</a>}</div>
+<p>Los temas no vienen en el MDD, el DDF ni el archivo SPSS. Impórtelos de un proceso ya entregado o escríbalos: los códigos con el mismo tema se suman en una fila. El número del inicio define el orden, por ejemplo «010.POSITIVOS.ATENCIÓN».</p>
+<form method="post" action="@root/temas" enctype="multipart/form-data" asp-antiforgery="true" class="fila fin gap16"><div class="campo f2"><label for="temas">Proceso anterior en Excel</label><input id="temas" type="file" name="archivo" accept=".xlsx" class="inp" required></div><button class="btn sec">Importar temas</button></form>
+@foreach (var q in multi)
+{
+    var themes = s.Themes.GetValueOrDefault(q.Id) ?? []; var number = multi.IndexOf(q);
+    <details><summary>@q.Id: @themes.Count de @q.Options.Count códigos con tema</summary>
+    <form method="post" action="@root/temas/editar" asp-antiforgery="true" class="pila3" style="padding-top: 12px"><input type="hidden" name="pregunta" value="@q.Id"><p class="muted">@q.Label</p>
+    <datalist id="temas-@number">@foreach (var t in themes.Values.Distinct().Order()) {<option value="@t"></option>}</datalist>
+    <div class="scroll"><table class="t densa"><thead><tr><th scope="col" style="width: 50%">Código</th><th scope="col">Tema</th></tr></thead><tbody>
+    @foreach (var o in q.Options) {<tr><th scope="row">@o<input type="hidden" name="codigo" value="@o"></th><td><input class="inp" name="tema" maxlength="120" list="temas-@number" aria-label="Tema de @o" value="@themes.GetValueOrDefault(o)" style="width: 100%"></td></tr>}
+    </tbody></table></div><button class="btn sec" style="align-self: flex-start">Guardar temas de @q.Id</button></form></details>
+}</section>
+}
+</div>
+<div class="pila3 c1">
+<form class="card pila3" method="post" action="@root/ficha" enctype="multipart/form-data" asp-antiforgery="true" data-confirm="@(s.Processes.Count == 0 ? null : "Los procesos con el mismo nombre se reemplazan por los de la ficha. ¿Continuar?")"><h2>Ficha de procesos</h2>
+<div class="campo"><label for="ficha">Ficha comercial en Excel</label><input id="ficha" type="file" name="archivo" accept=".xlsx" class="inp" required></div>
+<button class="btn" style="align-self: flex-start">Leer ficha</button>
+<p class="cap">Se leen el código del estudio, los bloques PROCESO y CRUCE con su «VARIABLE EN BASE», las abiertas por notas y el orden del cuestionario. Revise la propuesta: nada se entrega solo.</p></form>
+@if (s.ProcessNotes.Count > 0) { <div class="aviso warning"><strong>La ficha pide algo que no se encontró</strong>@foreach (var n in s.ProcessNotes) {<span>@n</span>}</div> }
+<form class="card pila3" method="post" action="@root/datos" asp-antiforgery="true"><h2>Encabezado del Excel</h2>
+<div class="campo"><label for="titulo">Estudio</label><input id="titulo" name="titulo" class="inp" maxlength="120" value="@s.ProcessTitle" placeholder="@study.Name"></div>
+<div class="campo"><label for="codigo">Código del estudio</label><input id="codigo" name="codigo" class="inp" maxlength="40" value="@s.ProcessCode"></div>
+<button class="btn sec" style="align-self: flex-start">Guardar</button><p class="cap">El mes de medición sale de la ola o el periodo; el analista, de su cuenta.</p></form>
+</div></div>
+<dialog id="nuevo-proceso" aria-labelledby="nuevo-t"><form method="post" action="@root/nuevo" asp-antiforgery="true" class="pila3"><h2 id="nuevo-t">Nuevo proceso</h2>
+<div class="campo"><label for="nombre">Nombre</label><input id="nombre" name="nombre" class="inp" maxlength="60" required placeholder="Cruce 3"></div>
+<div class="campo"><label for="archivo">Archivo Excel</label><input id="archivo" name="archivo" class="inp" maxlength="60" list="archivos"><datalist id="archivos">@foreach (var f in s.Processes.Select(p => p.File).Distinct()) {<option value="@f"></option>}</datalist><p class="cap">Los procesos con el mismo archivo se descargan juntos.</p></div>
+<div class="fila"><button class="btn">Crear</button><button type="button" class="btn sec" data-close>Cancelar</button></div></form></dialog>

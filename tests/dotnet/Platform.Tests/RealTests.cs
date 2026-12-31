@@ -109,6 +109,15 @@ public sealed partial class RealTests : IAsyncLifetime
         return WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
+    private static async Task<string> SendFile(Browser b, string page, string url, string file)
+    {
+        using var form = new MultipartFormDataContent { { new StringContent(await b.TokenOf(page)), "__RequestVerificationToken" } };
+        form.Add(new ByteArrayContent(await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken)), "archivo", Path.GetFileName(file));
+        var r = await b.Http.PostAsync(url, form, TestContext.Current.CancellationToken);
+        Assert.True(r.IsSuccessStatusCode, $"{url}: {(int)r.StatusCode}");
+        return WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
     private static async Task<string> Send(Browser b, string page, string url, Dictionary<string, string> fields)
     {
         var r = await b.Post(page, url, fields);
@@ -164,6 +173,47 @@ public sealed partial class RealTests : IAsyncLifetime
         Assert.Contains("63,2%", dashboard);
         Assert.Contains("22,2", dashboard);
         Assert.Contains("Correspondencia MDD y DDF", await admin.Html($"/estudios/{id}/olas/2026-10/carga"));
+
+        // Procesos: la ficha comercial propone tablas y banners, y el Excel sale con esa forma.
+        using (var p = System.Diagnostics.Process.Start(Engine.Python, [Path.Combine(Engine.Root, "tests/fixtures/crear_ficha.py"), files])) { await p.WaitForExitAsync(TestContext.Current.CancellationToken); Assert.Equal(0, p.ExitCode); }
+        var processes = $"/estudios/{id}/procesos";
+        Assert.Contains("Todavía no hay procesos", await admin.Html(processes));
+        Assert.Contains("no es un Excel válido", await SendFile(admin, processes, processes + "/ficha", mdd));
+        Assert.Empty(store.State(Study()).Processes);
+        var read = await SendFile(admin, processes, processes + "/ficha", Path.Combine(files, "ficha.xlsx"));
+        Assert.Contains("3 procesos y 14 tablas", read);
+        Assert.Contains("Banner «PLANETA»", read);
+        Assert.Equal("990001234", store.State(Study()).ProcessCode);
+        Assert.Contains("3 códigos de P9_COD", await SendFile(admin, processes, processes + "/temas", Path.Combine(files, "proceso-anterior.xlsx")));
+        var total = store.State(Study()).Processes[0];
+        var detail = await admin.Html($"{processes}/{total.Id}");
+        Assert.Contains("Sat Neta (6+7) - (1a4)", detail);
+        Assert.Contains("010.POSITIVOS.ATENCIÓN", detail);
+        Assert.Contains("Filtro: Notas de 6 a 7", detail);
+        ProcessPlan Plan() => store.State(Study()).Processes.Single(p => p.Id == total.Id);
+        await Send(admin, processes, $"{processes}/{total.Id}", new() { ["agregarBanner"] = "CANAL", ["conBase"] = "Clasificacion.D1" });
+        Assert.Equal([new("Clasificacion.D1", true), new("Clasificacion.D2", false), new("CANAL", true)], Plan().Banners);
+        await Send(admin, processes, $"{processes}/{total.Id}", new() { ["subir"] = "1" });
+        await Send(admin, processes, $"{processes}/{total.Id}", new() { ["quitarTabla"] = "10", ["quitarBanner"] = "CANAL" });
+        Assert.Equal(("P9_COD", "P1", 10, 2), (Plan().Tables[0].Question, Plan().Tables[1].Question, Plan().Tables.Count, Plan().Banners.Count));
+        Assert.Contains("desde y hasta qué nota", await Send(admin, processes, $"{processes}/{total.Id}/tabla/1", new() { ["filtro"] = "P1", ["desde"] = "5" }));
+        await Send(admin, processes, $"{processes}/{total.Id}/tabla/1", new() { ["titulo"] = "Título propio", ["filtro"] = "P1", ["desde"] = "5", ["hasta"] = "5" });
+        Assert.Equal(("Título propio", "Notas 5", "P1", 5), (Plan().Tables[1].Title, Plan().Tables[1].Name, Plan().Tables[1].Filter, Plan().Tables[1].Low));
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.Post(processes, $"{processes}/{total.Id}/tabla/99", [])).StatusCode);
+        foreach (var file in new[] { "excel?archivo=Proceso%20cruces", "excel?archivo=Proceso%20total&periodo=q", "abiertas" })
+            Assert.Equal((byte)'P', (await admin.Http.GetByteArrayAsync($"{processes}/{file}", TestContext.Current.CancellationToken))[0]);
+        Assert.Equal(HttpStatusCode.NotFound, await admin.Status($"{processes}/excel?archivo=otro"));
+        Assert.Equal(HttpStatusCode.NotFound, await admin.Status($"{processes}/noexiste"));
+        Assert.Contains("Proceso cruces", await admin.Html($"/estudios/{id}/olas/2026-10/entregables"));
+        await Send(admin, processes, processes + "/temas/editar", new() { ["pregunta"] = "P9_COD", ["codigo"] = "Es caro", ["tema"] = "020.PRECIO" });
+        Assert.Equal("020.PRECIO", Assert.Single(store.State(Study()).Themes["P9_COD"]).Value);
+        // Una variable que se excluye deja el proceso avisado, no roto.
+        await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Mapping = [.. x.Mapping.Select(m => m.Name == "Clasificacion.D1" ? m with { Status = MappingStatus.Rejected } : m)], TestContext.Current.CancellationToken);
+        Assert.Contains("ya no están en el estudio", await admin.Html($"{processes}/{total.Id}"));
+        await app.Services.GetRequiredService<StudyWorkflow>().Change(Study(), x => x.Mapping = [.. x.Mapping.Select(m => m.Name == "Clasificacion.D1" ? m with { Status = MappingStatus.Approved } : m)], TestContext.Current.CancellationToken);
+        await Send(admin, processes, $"{processes}/{store.State(Study()).Processes[1].Id}/eliminar", []);
+        store.Reload(Study().Id);
+        Assert.Equal(["Total", "Cruce 2"], store.State(Study()).Processes.Select(p => p.Name));
 
         // El informe nombra las primeras y despliega la lista completa, también en la descarga.
         var report = await app.Services.GetRequiredService<EngineClient>().Validation(Study().DatasetKey!, "202610", false, TestContext.Current.CancellationToken);

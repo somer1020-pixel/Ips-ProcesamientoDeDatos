@@ -189,6 +189,19 @@ function totp(key) {
   await visit(`${dimensions}/cex`, '30-dimensions-dashboard');
   assert.ok((await page.innerText('main')).includes('63,2%'), 'mismo Top 2 Box que en SPSS');
 
+  // Procesos: la ficha comercial propone las tablas; los temas vienen de un proceso anterior.
+  await visit(`${dimensions}/procesos`, '45-procesos-vacio');
+  await page.setInputFiles('#ficha', `${files}/ficha.xlsx`); await page.click('button:has-text("Leer ficha")'); await page.waitForSelector('text=3 procesos y 14 tablas'); await page.waitForSelector('text=PLANETA');
+  await page.setInputFiles('#temas', `${files}/proceso-anterior.xlsx`); await page.click('button:has-text("Importar temas")'); await page.waitForSelector('text=3 códigos de P9_COD');
+  await page.click('summary:has-text("P9_COD")'); await check('46-procesos');
+  const [cross] = await Promise.all([page.waitForEvent('download'), page.click('section:has(h2:text-is("Proceso cruces")) a:has-text("Descargar Excel")')]);
+  assert.ok(/^Proceso_cruces_.*\.xlsx$/.test(cross.suggestedFilename()) && fs.statSync(await cross.path()).size > 5000, 'Excel de los cruces');
+  await page.click('main a:text-is("Total")'); await page.waitForSelector('text=010.POSITIVOS.ATENCIÓN'); await check('47-proceso-total');
+  await page.selectOption('#agregarBanner', 'CANAL'); await page.waitForSelector('thead th:text-is("Sucursal")');
+  await page.click('summary:has-text("1. P1")'); await page.selectOption('#filtro-0', 'P2'); await page.fill('#desde-0', '9'); await page.fill('#hasta-0', '10'); await check('48-proceso-editar');
+  await page.click('details[open] button:has-text("Guardar tabla")'); await page.waitForSelector('text=Filtro: Notas de 9 a 10');
+  await visit(`${dimensions}/olas/2026-10/entregables`, '49-entregables-procesos');
+
   // Un archivo que acumula tres olas: por fecha y por variable.
   await page.goto(base + '/estudios');
   await page.click('button:has-text("Nuevo estudio")'); await page.fill('dialog[open] input[name=nombre]', 'Estudio acumulado');
@@ -221,7 +234,7 @@ function totp(key) {
   await page.goto(`${base}${many}/cex`); await page.waitForLoadState('networkidle'); assert.ok((await page.innerText('main')).includes('57,1'), 'NPS sin los eliminados: 120 de 210');
   await page.goto(`${base}${many}/olas/2026-10/registros`); await page.click('button:has-text("Restaurar")'); await page.waitForSelector('text=60 registros vuelven');
   await page.setViewportSize({ width: 390, height: 844 });
-  await visit(choose, '36-movil-separar'); await visit(`${many}/base`, '44-movil-base'); await visit(`${many}/olas/2026-10/registros`, '40-movil-registros');
+  await visit(choose, '36-movil-separar'); await visit(`${many}/base`, '44-movil-base'); await visit(`${dimensions}/procesos`, '50-movil-procesos'); await visit(`${many}/olas/2026-10/registros`, '40-movil-registros');
   for (const [url, name] of [[`${two}/mapeo?variable=P1`, '21-movil-mapeo'], [`/estudios/${study}/cex`, '22-movil-dashboard'], [`/estudios/${study}/nueva-ola`, '23-movil-nueva-ola'], [`${two}/ponderacion`, '24-movil-peso']]) await visit(url, name);
   await browser.close();
   if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

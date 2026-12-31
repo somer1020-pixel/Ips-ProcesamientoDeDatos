@@ -31,6 +31,7 @@
   {
     <p>Análisis</p>
     Item("tablas", "Tablas de banner", $"/estudios/{any.Id}/tablas/estandar");
+    if (Shell.Real) { Item("procesos", "Procesos", $"/estudios/{any.Id}/procesos"); }
     if (cex is not null)
     {
         Item("drivers", "Drivers y multivariado", $"/estudios/{cex.Id}/drivers");

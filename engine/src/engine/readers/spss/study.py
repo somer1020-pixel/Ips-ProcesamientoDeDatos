@@ -31,7 +31,7 @@ ID = re.compile(r"[0-9a-f]{16}")
 WAVE = re.compile(r"20\d\d(0[1-9]|1[0-2])")
 LABELS = {"sex": "Sexo", "age": "Edad", "zone": "Zona", "channel": "Canal", "reason": "Etapa o motivo"}
 OUT_OF_RANGE_LIMIT = .01
-READER = 2
+READER = 3
 """Súbalo, junto con `WaveFile.CurrentReader` en la aplicación, cuando cambie lo que se entiende de un archivo ya cargado."""
 
 

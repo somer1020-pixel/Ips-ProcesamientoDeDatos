@@ -120,6 +120,17 @@ public record OpenText(int Cases, int Answered, List<TextGroup> Groups, List<Cod
 public record CodingImport(List<string> Errors, Dictionary<string, List<int>> Assigned);
 public record ConsistencyRow(string Name, string Unit, string? Excel, string? Spss, string? Html, string? Pptx, bool Match, bool Complete);
 
+// Procesos: tablas con la forma que pide la ficha comercial.
+public record ProcessQuestion(string Id, string Label, string Title, string Kind, List<string> Options, bool Banner, bool Overall);
+public record ProcessCatalog(List<ProcessQuestion> Questions);
+public record ProcessForm(string Code, List<ProcessProposal> Processes, List<string> Pending);
+public record ProcessProposal(string Name, string File, List<ProcessTable> Tables, List<ProcessBanner> Banners);
+public record ProcessThemes(Dictionary<string, Dictionary<string, string>> Themes);
+public record ProcessColumn(string Group, string Label, int N, double? Weighted);
+public record ProcessRow(string Label, string Kind, List<double?> Values);
+public record ProcessResult(string Process, string Question, string Title, string Name, bool Empty, string BaseLabel, List<ProcessRow> Rows, List<ProcessColumn> Columns);
+public record ProcessResults(List<ProcessResult> Tables);
+
 // Solicitudes.
 public record EngineRules
 {
@@ -156,4 +167,16 @@ public record EngineQuery
     public bool Correct { get; init; }
     public string? Reference { get; init; }
     public string Missing { get; init; } = "listwise";
+}
+
+public record ProcessQuery : EngineQuery
+{
+    [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+    public ProcessQuery(EngineQuery query) : base(query) { }
+    public List<ProcessPlan> Processes { get; init; } = [];
+    public Dictionary<string, Dictionary<string, string>> Themes { get; init; } = [];
+    public string Title { get; init; } = "";
+    public string Code { get; init; } = "";
+    public string Analyst { get; init; } = "";
+    public string Date { get; init; } = "";
 }

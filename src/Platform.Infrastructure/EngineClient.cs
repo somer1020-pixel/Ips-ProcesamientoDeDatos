@@ -62,6 +62,18 @@ public sealed class EngineClient(HttpClient http, IOptions<EngineOptions> option
         return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream");
     }
 
+    public Task<ProcessCatalog> ProcessCatalog(string study, CancellationToken ct = default) => Get<ProcessCatalog>($"studies/{study}/process-catalog", ct);
+    public Task<ProcessForm> ReadForm(string study, byte[] content, CancellationToken ct = default) => Post<ProcessForm>($"studies/{study}/process-form", new { content }, ct);
+    public Task<ProcessThemes> ReadThemes(string study, byte[] content, CancellationToken ct = default) => Post<ProcessThemes>($"studies/{study}/process-themes", new { content }, ct);
+    public Task<ProcessResults> Process(ProcessQuery q, CancellationToken ct = default) => Post<ProcessResults>("process", q, ct);
+
+    /// <summary>«excel»: las tablas. «coded»: las preguntas abiertas con sus códigos.</summary>
+    public async Task<byte[]> ProcessFile(string kind, ProcessQuery q, CancellationToken ct = default)
+    {
+        using var response = await Send(HttpMethod.Post, $"process/{kind}", q, ct);
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
     public async Task<byte[]> ExportCoding(int version, IEnumerable<object> rows, CancellationToken ct = default)
     {
         using var response = await Send(HttpMethod.Post, "coding/export", new { version, rows }, ct);

@@ -429,6 +429,7 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 | 2.0.0 | 26-12-2026 | Ingreso, Estudios, Carga, Mapeo, Cambios, Ponderación, Tablas, Drivers, Dashboard CEX, Entregables, Administración y portal | Casos reales de CEX desde SPSS, con SQL Server y cuentas individuales. Pantallas nuevas: primera cuenta, contraseña nueva, segundo factor, nueva ola y contraseña temporal. La demostración no cambia | `Platform.Infrastructure/Data`, `Accounts.cs`, `StudyWorkflow.cs`, `EngineHost.cs`, `engine/readers/spss` |
 | 2.1.0 | 27-12-2026 | Estudios, nueva ola, Carga | Casos reales de CEX desde MDD + DDF. Desviaciones: ver la lista siguiente | `engine/readers/dimensions`, `StudyWorkflow.cs`, `ProcessingController.cs` |
 | 2.2.0 | 27-12-2026 | Entregables | Base procesada en SPSS. Desviaciones: ver la lista siguiente | `engine/exporters/spss.py`, `Deliverables.cshtml`, `DeliverablesController.cs` |
+| 2.3.0 | 31-12-2026 | Procesos (nueva), Entregables | Tablas con la forma de la ficha comercial. Desviaciones: ver la lista siguiente | `engine/process`, `ProcessesController.cs`, `Processes.cshtml`, `Process.cshtml` |
 | 3.0.0 | 28-12-2026 | Ponderación, Tablas, Drivers, dashboards, Entregables y portal | Trimestre fijo, periodos móviles y YTD como una sola base, con peso, entregables y publicación propios | `core/waves.py`, `service.py`, `Period.cs`, `_PeriodFilters.cshtml`, `_PeriodNote.cshtml` |
 
 #### Reglas de la versión 3.0.0
@@ -438,6 +439,18 @@ En el repositorio, el cambio entra por pull request con los mockups y este archi
 - La comparación es el trimestre anterior, los meses previos a la ventana o los mismos meses del año pasado. Antes un móvil se comparaba con el de la ola anterior, que compartía encuestas: la prueba no valía.
 - La ponderación de un periodo tiene su propia versión y no vence lo aprobado de sus olas.
 - El plan de tablas permite elegir la ola de referencia; en un periodo, la referencia es siempre la anterior.
+
+#### Desviaciones de la versión 2.3.0
+
+- «Procesos» es una pantalla nueva, solo con casos reales. Lee la ficha comercial en Excel y propone un proceso por bloque: preguntas, banners y abiertas por notas. Lo que no se encuentra se informa; nada se adivina.
+- Un proceso muestra todas las bases, también las menores a la mínima, y no lleva letras de significancia. Por eso es interno: no se revisa ni se publica. «Tablas de banner» sigue con sus reglas.
+- Las filas y columnas sin casos no se muestran. La satisfacción neta aparece en 1 a 7 y en las escalas con cortes escritos en Mapeo; en otras, solo la distribución, la media y la desviación.
+- «Desviación típica» es la de la muestra (n − 1). Con peso, usa la base efectiva y se ven las bases sin ponderar y ponderada.
+- Los temas de una codificada no vienen en el MDD, el DDF ni el .sav: se importan de un proceso anterior o se escriben.
+- «Abiertas codificadas» trae comentarios, con teléfonos, correos y documentos ocultos.
+- La base de clientes con nombre y teléfono, que algunas fichas piden, no se genera: las salidas excluyen los datos personales.
+- El Excel no lleva logotipo.
+- El lector de grillas acepta `LevelId:C1` y numeración por entrevista, que es como las escribe Dimensions. Con un estudio real con dos loops, los procesos dieron las mismas cifras que los del equipo.
 
 #### Desviaciones de la versión 2.2.0
 

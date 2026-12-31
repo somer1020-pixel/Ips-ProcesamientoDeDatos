@@ -20,6 +20,8 @@ Funciona de dos maneras:
 
 Para un trimestre fijo o móvil, o el acumulado del año, use el selector «Periodo». Las encuestas de sus olas se calculan como una sola base. En Ponderación, el mismo selector permite darle su propio peso.
 
+Para entregar tablas con la forma del equipo de procesamiento, use **Procesos**: suba la ficha comercial en Excel, revise los procesos que propone, importe los temas de las preguntas codificadas desde un proceso anterior y descargue el Excel.
+
 Los datos quedan en `%LOCALAPPDATA%\ProcesamientoDeDatos` y en la base LocalDB `ProcesamientoDeDatos` de su equipo.
 
 Sin Visual Studio:
@@ -91,13 +93,13 @@ node tests/e2e/recorrido.cjs
 ```
 
 ```bash
-engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && engine/.venv/bin/python tests/fixtures/crear_dimensions.py /tmp/olas && node tests/e2e/recorrido-real.cjs /tmp/olas
+engine/.venv/bin/python tests/fixtures/crear_sav.py /tmp/olas && engine/.venv/bin/python tests/fixtures/crear_dimensions.py /tmp/olas && engine/.venv/bin/python tests/fixtures/crear_ficha.py /tmp/olas && node tests/e2e/recorrido-real.cjs /tmp/olas
 ```
 
 ## Qué falta
 
-- **Resultados de referencia:** los cálculos se probaron contra casos hechos a mano, no contra tablas de la empresa. Compare un estudio conocido antes de entregar resultados.
-- **Archivos MDD/DDF:** el lector se comprobó con un estudio real sin grillas ni loops. Falta uno que los tenga. Compare las frecuencias del primer estudio con las de Dimensions antes de publicarlo.
+- **Resultados de referencia:** los procesos coinciden con los de un estudio real. Ponderación, significancia, drivers y dashboards se probaron solo contra casos hechos a mano. Compare un estudio conocido antes de entregar resultados.
+- **Archivos MDD/DDF:** el lector se comprobó con dos estudios reales, uno con loops. Compare las frecuencias del primer estudio con las de Dimensions antes de publicarlo.
 - **Archivos .dzf:** se leen si son un ZIP con el `.ddf` dentro, que es lo que sugiere la documentación. Falta comprobarlo con uno generado por Dimensions.
 - **Casos reales de BHT:** todavía solo en la demostración.
 - **Trabajos en segundo plano:** la cola vive en memoria. Si la aplicación se reinicia, hay que pedir de nuevo el trabajo en curso. Los entregables ya generados se conservan.

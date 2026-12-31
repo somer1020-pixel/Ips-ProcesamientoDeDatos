@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from .. import __version__, service
 from ..exporters import catalog
+from ..process import service as process
 from ..readers.spss import records, split
 from ..readers.spss import study as real
 from ..techniques.weighting import WeightingError
@@ -185,3 +186,34 @@ def coding_export(req: CodingExport) -> Response:
 @app.post("/coding/import")
 def coding_import(req: CodingImport) -> dict[str, Any]:
     return catalog.coding_import(base64.b64decode(req.content), req.groups, req.codes, req.version)
+
+
+class FileContent(BaseModel):
+    content: str
+
+
+@app.get("/studies/{study}/process-catalog")
+def process_catalog(study: str) -> dict[str, Any]:
+    return process.catalog(study)
+
+
+@app.post("/studies/{study}/process-form")
+def process_form(study: str, req: FileContent) -> dict[str, Any]:
+    return process.form(study, base64.b64decode(req.content))
+
+
+@app.post("/studies/{study}/process-themes")
+def process_themes(study: str, req: FileContent) -> dict[str, Any]:
+    return process.themes(study, base64.b64decode(req.content))
+
+
+@app.post("/process")
+def run_process(req: process.ProcessRequest) -> dict[str, Any]:
+    return dict(tables=process.run(req))
+
+
+@app.post("/process/{kind}")
+def process_file(kind: str, req: process.ProcessRequest) -> Response:
+    if kind not in ("excel", "coded"):
+        raise HTTPException(404, "Ese formato no existe.")
+    return Response(process.workbook(req) if kind == "excel" else process.coded(req), media_type=catalog.XLSX)

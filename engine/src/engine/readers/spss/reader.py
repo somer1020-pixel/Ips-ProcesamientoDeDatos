@@ -18,6 +18,8 @@ PHONE = re.compile(r"(56)?9\d{8}")
 CONTACT = re.compile(r"[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}|\+?\d[\d\s.-]{7,}\d|\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b")
 ONLY_CONTACT = re.compile(r"[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}|\+\d[\d\s().-]{7,}\d|\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]")
 MAX_OPTIONS = 30
+MAX_LABELED = 200
+"""Con etiquetas en el origen, una lista larga (ejecutivos, oficinas) sigue siendo una lista de categorías."""
 SPECIAL_CODES = {77, 88, 89, 90, 96, 97, 98, 99, 888, 889, 996, 997, 998, 999, 9998, 9999}
 
 
@@ -103,7 +105,7 @@ def describe(name: str, label: str, column: pl.Series, labels: dict[Any, str], r
     info["missing"] = [[code(v), s] for v, s in found.items()]
     info["ranges"] = [r for r in ranges if all(isinstance(x, int | float) for x in r)]
     valid = [v for v in everything if v not in found]
-    if valid and len(valid) <= MAX_OPTIONS:
+    if valid and len(valid) <= (MAX_LABELED if labels else MAX_OPTIONS):
         info["options"] = [[code(v), labels.get(v, code(v))] for v in valid]
     if info["kind"] == "num" and valid:
         scale = detect_scale(valid)
@@ -150,7 +152,23 @@ def read(original: Path, folder: Path) -> dict[str, Any]:
         variables.append(info)
         if column is not None:
             columns.append(column)
-    return save(folder, df.height, variables, columns, multiple_sets=len(meta.mr_sets or {}))
+    known = {v["name"]: v for v in variables}
+    sets = []
+    for name, s in (meta.mr_sets or {}).items():
+        members = [m for m in s["variable_list"] if m in known]
+        if members:
+            for m in members:
+                known[m]["part"] = True
+            sets.append(dict(name=name.lstrip("$"), label=(s["label"] or name).strip(), counted=code(_counted(s["counted_value"])) if s["is_dichotomy"] else None,
+                             members=[[m, known[m]["label"]] for m in members]))
+    return save(folder, df.height, variables, columns, multiple_sets=len(meta.mr_sets or {}), sets=sets)
+
+
+def _counted(value: Any) -> Any:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
 
 
 __all__ = ["MAX_OPTIONS", "code", "describe", "detect_scale", "read", "save", "special", "whole"]
